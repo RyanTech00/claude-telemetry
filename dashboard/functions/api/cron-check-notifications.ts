@@ -85,7 +85,7 @@ async function alreadySentToday(env: Env, userId: string, type: string): Promise
 
 async function checkAlerts(env: Env, user: UserRow): Promise<Alert[]> {
   const alerts: Alert[] = [];
-  const types = user.notifications?.types || {};
+  const types: Partial<NotifPrefs["types"]> = user.notifications?.types || {};
 
   // 1. Project budgets at 90%+
   if (types.project_budget !== false && Object.keys(user.project_budgets || {}).length > 0) {
@@ -204,7 +204,12 @@ async function sendWebhook(url: string, alert: Alert): Promise<boolean> {
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   // Auth
   if (context.env.CRON_SECRET) {
-    if (context.request.headers.get("X-Cron-Secret") !== context.env.CRON_SECRET) {
+    const cronSecret = context.request.headers.get("X-Cron-Secret");
+    const authorization = context.request.headers.get("Authorization");
+    if (
+      cronSecret !== context.env.CRON_SECRET &&
+      authorization !== `Bearer ${context.env.CRON_SECRET}`
+    ) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
         headers: { "Content-Type": "application/json" },

@@ -4,35 +4,39 @@ interface Env {
   ALLOWED_EMAILS?: string;
 }
 
-export const onRequestPost: PagesFunction<Env> = async (context) => {
-  const body = (await context.request.json()) as { email?: string };
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
 
-  if (!body.email) {
-    return new Response(
-      JSON.stringify({ error: "email is required" }),
-      { status: 400, headers: { "Content-Type": "application/json" } },
-    );
+export const onRequestPost: PagesFunction<Env> = async (context) => {
+  const body = (await context.request.json()) as {
+    email?: string;
+    password?: string;
+  };
+
+  const email = body.email?.trim().toLowerCase();
+  const password = body.password || "";
+
+  if (!email || !password) {
+    return json({ error: "Email and password are required." }, 400);
   }
 
-  const email = body.email.trim().toLowerCase();
-
-  // Check if email is authorized
-  const rawAllowed = context.env.ALLOWED_EMAILS || "";
-  const allowedEmails = rawAllowed
+  const allowedEmails = (context.env.ALLOWED_EMAILS || "")
     .split(",")
-    .map((e) => e.trim().toLowerCase().replace(/["\r\n]/g, ""))
+    .map((allowedEmail) =>
+      allowedEmail.trim().toLowerCase().replace(/["\r\n]/g, ""),
+    )
     .filter(Boolean);
 
-
   if (allowedEmails.length > 0 && !allowedEmails.includes(email)) {
-    return new Response(
-      JSON.stringify({ error: "Unauthorized email" }),
-      { status: 403, headers: { "Content-Type": "application/json" } },
-    );
+    return json({ error: "Invalid email or password." }, 401);
   }
 
   const response = await fetch(
-    `${context.env.SUPABASE_URL}/auth/v1/magiclink`,
+    `${context.env.SUPABASE_URL}/auth/v1/token?grant_type=password`,
     {
       method: "POST",
       headers: {
@@ -40,26 +44,14 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
         apikey: context.env.SUPABASE_SERVICE_KEY,
         Authorization: `Bearer ${context.env.SUPABASE_SERVICE_KEY}`,
       },
-      body: JSON.stringify({
-        email,
-        data: {},
-        gotrue_meta_security: { captcha_token: "" },
-        code_challenge: null,
-        code_challenge_method: null,
-      }),
+      body: JSON.stringify({ email, password }),
     },
   );
 
   if (!response.ok) {
-    const err = await response.text();
-    return new Response(
-      JSON.stringify({ error: `Auth failed: ${err}` }),
-      { status: response.status, headers: { "Content-Type": "application/json" } },
-    );
+    return json({ error: "Invalid email or password." }, 401);
   }
 
-  return new Response(
-    JSON.stringify({ success: true }),
-    { headers: { "Content-Type": "application/json" } },
-  );
+  const session = (await response.json()) as Record<string, unknown>;
+  return json({ success: true, ...session });
 };

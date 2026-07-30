@@ -30,6 +30,27 @@ from .collector import collect_daily_usage, collect_session_usage, collect_rate_
 from .extras import read_stats_cache, read_history_index
 
 
+def _run_npx(*args: str, timeout: int = 30) -> subprocess.CompletedProcess[str]:
+    npx_executable = shutil.which("npx")
+    if not npx_executable:
+        raise FileNotFoundError("npx not found")
+    return subprocess.run(
+        [npx_executable, *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+
+
+def _build_hook_command(script_path: Path, system: str) -> str:
+    if system == "Windows":
+        return (
+            'powershell.exe -NoProfile -ExecutionPolicy Bypass '
+            f'-File "{script_path}"'
+        )
+    return str(script_path)
+
+
 def _migrate_legacy_config() -> None:
     """Migrate from claude_tracker → claude_telemetry naming automatically."""
     legacy_dir = Path.home() / ".claude-tracker"
@@ -171,9 +192,7 @@ def setup(
     # --- Step 2: Check/install ccusage ---
     if not shutil.which("ccusage") and not shutil.which("npx"):
         pass  # npx will handle it
-    ccusage_check = subprocess.run(
-        ["npx", "ccusage@latest", "--version"], capture_output=True, text=True, timeout=30,
-    )
+    ccusage_check = _run_npx("ccusage@18.0.11", "--version")
     if ccusage_check.returncode == 0:
         click.echo(f"  ccusage: {ccusage_check.stdout.strip() or 'available via npx'}")
     else:
@@ -692,7 +711,12 @@ def _setup_hooks_internal() -> None:
         except Exception:
             pass
     settings.setdefault("hooks", {})
-    hook_entry = {"hooks": [{"type": "command", "command": str(script_path)}]}
+    hook_entry = {
+        "hooks": [{
+            "type": "command",
+            "command": _build_hook_command(script_path, system),
+        }]
+    }
     settings["hooks"]["SessionEnd"] = [hook_entry]
     settings["hooks"]["Stop"] = [hook_entry]
     settings_path.write_text(json.dumps(settings, indent=2))

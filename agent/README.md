@@ -95,7 +95,7 @@ cc-telemetry doctor
 
 The agent does **not** parse JSONL files directly. It calls `ccusage` as the parsing layer:
 
-1. `npx ccusage daily --json --instances` — daily usage by project and model
+1. `npx ccusage@18.0.11 daily --json --instances` — daily usage by project and model
 2. `npx ccusage session --json` — session-level usage
 3. Reads `~/.claude/stats-cache.json` — hour counts, activity data
 4. Adds `machine_id` to all records

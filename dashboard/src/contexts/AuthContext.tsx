@@ -16,7 +16,15 @@ interface AuthContextValue {
   user: User | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string) => Promise<{ success: boolean; error?: string }>;
+  recoveryToken: string | null;
+  login: (
+    email: string,
+    password: string,
+  ) => Promise<{ success: boolean; error?: string }>;
+  resetPassword: (
+    password: string,
+  ) => Promise<{ success: boolean; error?: string }>;
+  clearRecovery: () => void;
   logout: () => void;
   token: string | null;
 }
@@ -25,7 +33,10 @@ const AuthContext = createContext<AuthContextValue>({
   user: null,
   isLoading: true,
   isAuthenticated: false,
+  recoveryToken: null,
   login: async () => ({ success: false }),
+  resetPassword: async () => ({ success: false }),
+  clearRecovery: () => {},
   logout: () => {},
   token: null,
 });
@@ -35,6 +46,7 @@ import { setOnAuthExpired } from "../lib/api";
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [recoveryToken, setRecoveryToken] = useState<string | null>(null);
   const [token, setToken] = useState<string | null>(() =>
     localStorage.getItem(TOKEN_KEY),
   );
@@ -76,10 +88,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const params = new URLSearchParams(paramString);
       const accessToken = params.get("access_token");
       const refreshToken = params.get("refresh_token");
+      const authType = params.get("type");
 
       if (accessToken) {
         // Clean URL FIRST to prevent reprocessing on reload
         window.history.replaceState({}, "", window.location.pathname);
+        if (authType === "recovery") {
+          setRecoveryToken(accessToken);
+          setIsLoading(false);
+          return;
+        }
         if (refreshToken) {
           localStorage.setItem(REFRESH_KEY, refreshToken);
         }
@@ -100,19 +118,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [validateToken]);
 
   const login = useCallback(
-    async (email: string): Promise<{ success: boolean; error?: string }> => {
+    async (
+      email: string,
+      password: string,
+    ): Promise<{ success: boolean; error?: string }> => {
       try {
         const res = await fetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email }),
+          body: JSON.stringify({ email, password }),
         });
         const data = (await res.json()) as {
           success?: boolean;
           error?: string;
+          access_token?: string;
+          refresh_token?: string;
         };
-        if (res.ok && data.success) {
-          return { success: true };
+        if (res.ok && data.success && data.access_token) {
+          if (data.refresh_token) {
+            localStorage.setItem(REFRESH_KEY, data.refresh_token);
+          }
+          const valid = await validateToken(data.access_token);
+          return valid
+            ? { success: true }
+            : { success: false, error: "Unable to start your session." };
         }
         if (res.status === 403) {
           return { success: false, error: "This email is not authorized. Contact the admin to request access." };
@@ -125,8 +154,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
       }
     },
-    [],
+    [validateToken],
   );
+
+  const resetPassword = useCallback(
+    async (
+      password: string,
+    ): Promise<{ success: boolean; error?: string }> => {
+      if (!recoveryToken) {
+        return {
+          success: false,
+          error: "This password reset link is invalid or has expired.",
+        };
+      }
+
+      try {
+        const res = await fetch("/api/auth/reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            access_token: recoveryToken,
+            password,
+          }),
+        });
+        const data = (await res.json()) as {
+          success?: boolean;
+          error?: string;
+        };
+        if (res.ok && data.success) {
+          return { success: true };
+        }
+        return {
+          success: false,
+          error: data.error || "Unable to reset your password.",
+        };
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "Network error",
+        };
+      }
+    },
+    [recoveryToken],
+  );
+
+  const clearRecovery = useCallback(() => {
+    setRecoveryToken(null);
+  }, []);
 
   const logout = useCallback(() => {
     setUser(null);
@@ -146,7 +220,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         user,
         isLoading,
         isAuthenticated: !!user,
+        recoveryToken,
         login,
+        resetPassword,
+        clearRecovery,
         logout,
         token,
       }}

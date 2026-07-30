@@ -14,7 +14,7 @@ class CollectorError(Exception):
     pass
 
 
-def _run_command(cmd: list[str], timeout: int = 120) -> str:
+def _run_command(cmd: list[str], timeout: int = 600) -> str:
     """Run a CLI command and return stdout."""
     # On Windows, npx needs shell=True to resolve .cmd wrappers
     use_shell = sys.platform == "win32"
@@ -37,14 +37,14 @@ def _detect_subagent(session_id: str) -> bool:
 
 def _session_id_to_project(session_id: str) -> str:
     """Extract a readable project name from the session ID path encoding."""
-    # ccusage encodes paths as C--Users-RyanS-Documents-project-name
+    # ccusage encodes paths as C--Users-TestUser-Documents-project-name
 
     # Handle Paperclip workspaces/projects
     if "paperclip-instances" in session_id:
         return "Paperclip"
 
     # Try to extract the last meaningful segment
-    # e.g. "c--Users-RyanS-Documents-konta-paperclip" -> "konta-paperclip"
+    # e.g. "c--Users-TestUser-Documents-konta-paperclip" -> "konta-paperclip"
     # Find the last path-like segment (after common prefixes)
     id_lower = session_id.lower()
     for prefix in ["documents-", "projects-", "repos-", "dev-", "code-"]:
@@ -53,7 +53,7 @@ def _session_id_to_project(session_id: str) -> str:
             return session_id[idx + len(prefix):]
 
     # Fallback: use last segment after the user directory
-    # c--Users-RyanS-my-project -> my-project
+    # c--Users-TestUser-my-project -> my-project
     segments = session_id.split("-")
     if len(segments) > 3:
         # Skip drive letter and user path segments
@@ -62,12 +62,45 @@ def _session_id_to_project(session_id: str) -> str:
     return session_id
 
 
+def _group_daily_projects(data: object) -> dict[str, list[dict]]:
+    if isinstance(data, list):
+        entries = data
+    elif isinstance(data, dict):
+        projects = data.get("projects")
+        if isinstance(projects, dict):
+            return {
+                str(project_id): days
+                for project_id, days in projects.items()
+                if isinstance(days, list)
+            }
+
+        entries = data.get("daily", data.get("data", []))
+        if not isinstance(entries, list):
+            return {}
+    else:
+        return {}
+
+    grouped: dict[str, list[dict]] = {}
+    for day in entries:
+        if not isinstance(day, dict):
+            continue
+        project_id = str(
+            day.get("project")
+            or day.get("projectPath")
+            or day.get("instance")
+            or day.get("projectId")
+            or "unknown-project"
+        )
+        grouped.setdefault(project_id, []).append(day)
+    return grouped
+
+
 def collect_daily_usage(since: str | None = None) -> list[DailyUsage]:
     """
-    Call `npx ccusage@latest daily --json --instances` and flatten
+    Call `npx ccusage@18.0.11 daily --json --instances` and flatten
     the per-project, per-model breakdowns into DailyUsage records.
     """
-    cmd = ["npx", "ccusage@latest", "daily", "--json", "--instances", "--no-color"]
+    cmd = ["npx", "ccusage@18.0.11", "daily", "--json", "--instances", "--no-color"]
     if since:
         cmd.extend(["--since", since])
 
@@ -75,7 +108,7 @@ def collect_daily_usage(since: str | None = None) -> list[DailyUsage]:
     data = json.loads(raw)
 
     results: list[DailyUsage] = []
-    projects = data.get("projects", {})
+    projects = _group_daily_projects(data)
 
     for project_id, days in projects.items():
         project_name = _session_id_to_project(project_id)
@@ -102,8 +135,8 @@ def collect_daily_usage(since: str | None = None) -> list[DailyUsage]:
 
 
 def collect_session_usage() -> list[SessionUsage]:
-    """Call `npx ccusage@latest session --json` and parse into SessionUsage records."""
-    cmd = ["npx", "ccusage@latest", "session", "--json", "--no-color"]
+    """Call `npx ccusage@18.0.11 session --json` and parse into SessionUsage records."""
+    cmd = ["npx", "ccusage@18.0.11", "session", "--json", "--no-color"]
     raw = _run_command(cmd)
     data = json.loads(raw)
 
@@ -171,8 +204,8 @@ def collect_rate_limits(ccost_path: str | None = None) -> list[RateLimit] | None
 
 
 def collect_blocks_usage() -> list[BlockUsage]:
-    """Call `npx ccusage@latest blocks --json --recent` and parse into BlockUsage records."""
-    cmd = ["npx", "ccusage@latest", "blocks", "--json", "--recent", "--no-color"]
+    """Call `npx ccusage@18.0.11 blocks --json --recent` and parse into BlockUsage records."""
+    cmd = ["npx", "ccusage@18.0.11", "blocks", "--json", "--recent", "--no-color"]
     try:
         raw = _run_command(cmd)
     except CollectorError:

@@ -1,7 +1,7 @@
 {
   "sessions": [
     {
-      "sessionId": "C--Users-RyanS-Documents-my-project",
+      "sessionId": "C--Users-TestUser-Documents-my-project",
       "inputTokens": 5000,
       "outputTokens": 18000,
       "cacheCreationTokens": 100000,
@@ -31,7 +31,7 @@
       "projectPath": "Unknown Project"
     },
     {
-      "sessionId": "C--Users-RyanS--paperclip-instances-default-workspaces-62dc15bf",
+      "sessionId": "C--Users-TestUser--paperclip-instances-default-workspaces-62dc15bf",
       "inputTokens": 146,
       "outputTokens": 11095,
       "cacheCreationTokens": 1752374,

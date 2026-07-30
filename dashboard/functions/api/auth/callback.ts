@@ -12,7 +12,6 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const accessToken = url.searchParams.get("access_token");
   const refreshToken = url.searchParams.get("refresh_token");
   const code = url.searchParams.get("code");
-  const type = url.searchParams.get("type");
 
   // If we got a code (PKCE flow), exchange it for a session
   if (code) {

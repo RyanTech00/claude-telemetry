@@ -73,6 +73,27 @@ class TestCollectDailyUsage:
             assert r.total_tokens == expected
 
     @patch("claude_telemetry.collector._run_command")
+    def test_parses_flat_daily_array(self, mock_run: MagicMock) -> None:
+        mock_run.return_value = json.dumps([{
+            "date": "2026-04-01",
+            "project": "flat-project",
+            "modelBreakdowns": [{
+                "modelName": "claude-sonnet-4-6",
+                "inputTokens": 10,
+                "outputTokens": 20,
+                "cacheCreationTokens": 30,
+                "cacheReadTokens": 40,
+                "cost": 0.5,
+            }],
+        }])
+
+        records = collect_daily_usage()
+
+        assert len(records) == 1
+        assert records[0].project == "flat-project"
+        assert records[0].total_tokens == 100
+
+    @patch("claude_telemetry.collector._run_command")
     def test_raises_on_command_failure(self, mock_run: MagicMock) -> None:
         mock_run.side_effect = CollectorError("ccusage daily failed")
 
@@ -88,7 +109,7 @@ class TestCollectSessionUsage:
         records = collect_session_usage()
 
         assert len(records) == 2
-        assert records[0].session_id == "C--Users-RyanS-Documents-my-project"
+        assert records[0].session_id == "C--Users-TestUser-Documents-my-project"
         assert records[0].total_tokens == 623000
         assert records[0].cost_usd == 4.5
         assert records[0].models == ["claude-opus-4-6", "claude-sonnet-4-6"]
@@ -148,19 +169,19 @@ class TestCollectRateLimits:
 
 class TestHelpers:
     def test_detect_subagent_paperclip(self) -> None:
-        assert _detect_subagent("C--Users-RyanS--paperclip-instances-default-workspaces-abc123") is True
+        assert _detect_subagent("C--Users-TestUser--paperclip-instances-default-workspaces-abc123") is True
 
     def test_detect_subagent_regular(self) -> None:
-        assert _detect_subagent("C--Users-RyanS-Documents-my-project") is False
+        assert _detect_subagent("C--Users-TestUser-Documents-my-project") is False
 
     def test_session_id_to_project_documents(self) -> None:
-        result = _session_id_to_project("C--Users-RyanS-Documents-my-project")
+        result = _session_id_to_project("C--Users-TestUser-Documents-my-project")
         assert result == "my-project"
 
     def test_session_id_to_project_paperclip(self) -> None:
-        result = _session_id_to_project("C--Users-RyanS--paperclip-instances-default-workspaces-abc123")
+        result = _session_id_to_project("C--Users-TestUser--paperclip-instances-default-workspaces-abc123")
         assert result == "Paperclip"
 
     def test_session_id_to_project_projects_dir(self) -> None:
-        result = _session_id_to_project("C--Users-RyanS-Projects-my-app")
+        result = _session_id_to_project("C--Users-TestUser-Projects-my-app")
         assert result == "my-app"

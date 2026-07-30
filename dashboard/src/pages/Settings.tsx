@@ -112,7 +112,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
       )}
 
       <p className="text-[10px] text-slate-600">
-        Requires cron: POST to <code className="text-slate-400">/api/cron-check-notifications</code> every 15 min
+        Requires cron: authenticated POST to <code className="text-slate-400">/api/cron-check-notifications</code>
         with <code className="text-slate-400">X-Cron-Secret</code> header.
       </p>
     </div>
@@ -336,8 +336,9 @@ export function Settings() {
           <p className="text-xs text-slate-500">No email restrictions configured (all emails allowed).</p>
         )}
         <p className="mt-3 text-[10px] text-slate-600">
-          To add or remove emails, update the ALLOWED_EMAILS secret in Cloudflare:{" "}
-          <code className="text-slate-400">npx wrangler pages secret put ALLOWED_EMAILS</code>
+          To add or remove emails, update the{" "}
+          <code className="text-slate-400">ALLOWED_EMAILS</code>{" "}
+          environment variable in Vercel and redeploy.
         </p>
       </div>
 

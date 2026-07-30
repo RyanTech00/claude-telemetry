@@ -8,6 +8,7 @@ import { useAlertThresholds } from "./hooks/useAlertThresholds";
 import { daysAgo, today } from "./lib/dateUtils";
 import { Layout } from "./components/layout/Layout";
 import { Login } from "./pages/Login";
+import { ResetPassword } from "./pages/ResetPassword";
 import { Overview } from "./pages/Overview";
 import { Daily } from "./pages/Daily";
 import { Blocks } from "./pages/Blocks";
@@ -58,7 +59,7 @@ function PageRouter({ page }: { page: string }) {
 }
 
 function AuthenticatedApp() {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, recoveryToken } = useAuth();
 
   const [page, setPage] = useState(() => {
     const hash = window.location.hash.slice(1);
@@ -96,6 +97,10 @@ function AuthenticatedApp() {
         </div>
       </div>
     );
+  }
+
+  if (recoveryToken) {
+    return <ResetPassword />;
   }
 
   if (!isAuthenticated) {
