@@ -279,6 +279,46 @@ export async function fetchEffortBreakdown(
   });
 }
 
+// --- Data retention (migration 007) ---
+
+export interface RetentionSettings {
+  enabled: boolean;
+  sync_log_days: number | null;
+  rate_limits_raw_days: number | null;
+  rate_limits_days: number | null;
+  gap_blocks_days: number | null;
+  notifications_days: number | null;
+  blocks_days: number | null;
+  sessions_days: number | null;
+  last_run_at: string | null;
+  last_result: Record<string, unknown> | null;
+}
+
+export interface StorageStats {
+  database_bytes: number;
+  tables: Array<{ table_name: string; row_estimate: number; total_bytes: number }>;
+}
+
+export interface RetentionInfo {
+  settings: RetentionSettings | null;
+  storage: StorageStats | null;
+  migration_required: boolean;
+}
+
+export async function fetchRetention(): Promise<RetentionInfo> {
+  return fetchJson("retention");
+}
+
+export async function updateRetention(
+  settings: Partial<Omit<RetentionSettings, "last_run_at" | "last_result">>,
+): Promise<RetentionSettings> {
+  return postJson("retention", { settings });
+}
+
+export async function runRetentionNow(): Promise<Record<string, unknown>> {
+  return postJson("retention", { action: "run" });
+}
+
 // --- Preferences ---
 
 export interface NotificationPrefs {

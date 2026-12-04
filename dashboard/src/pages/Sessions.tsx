@@ -1,23 +1,11 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { fetchSessions, type PaginatedSessions, type SessionRow } from "../lib/api";
 import { useMachineFilter } from "../hooks/useMachineFilter";
+import { ModelBadge } from "../components/ModelBadge";
+import { formatDateTime } from "../lib/machineStatus";
 import { formatTokens } from "../lib/dateUtils";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyChat } from "../components/illustrations/EmptyChat";
-
-function ModelBadge({ model }: { model: string }) {
-  const name = model.split("-").pop() || model;
-  const colorClass = model.includes("opus")
-    ? "bg-rose-500/20 text-rose-400"
-    : model.includes("sonnet")
-      ? "bg-sky-500/20 text-sky-400"
-      : "bg-emerald-500/20 text-emerald-400";
-  return (
-    <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${colorClass}`}>
-      {name}
-    </span>
-  );
-}
 
 export function Sessions() {
   const { machineId, setMachineId, machines } = useMachineFilter();
@@ -235,7 +223,7 @@ export function Sessions() {
                     )}
                   </td>
                   <td className="px-3 py-2 text-right font-mono text-slate-500">
-                    {s.last_activity_at?.slice(0, 10) || "\u2014"}
+                    {formatDateTime(s.last_activity_at)?.slice(0, 16) ||"\u2014"}
                   </td>
                 </tr>
               ))}

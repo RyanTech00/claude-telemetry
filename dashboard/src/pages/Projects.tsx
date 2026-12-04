@@ -5,6 +5,7 @@ import { rangeToDate } from "../lib/dateUtils";
 import { DateRangePicker } from "../components/filters/DateRangePicker";
 import { MetricCard } from "../components/cards/MetricCard";
 import { EmptyState } from "../components/EmptyState";
+import { ModelBadge } from "../components/ModelBadge";
 import { EmptyFolder } from "../components/illustrations/EmptyFolder";
 import {
   BarChart,
@@ -45,6 +46,8 @@ function CustomPieTooltip({
   );
 }
 
+const TOP_N = 10;
+
 const PIE_COLORS = [
   "#f43f5e", "#38bdf8", "#34d399", "#8b5cf6",
   "#f59e0b", "#ec4899", "#06b6d4", "#84cc16",
@@ -58,6 +61,26 @@ export function Projects() {
 
   const { prefs } = usePreferences();
   const totalCost = projects.reduce((s, p) => s + p.total_cost, 0);
+
+  // Table: top 10 by cost by default, searchable, with an "only with budget" filter.
+  const [search, setSearch] = useState("");
+  const [showAll, setShowAll] = useState(false);
+  const [budgetOnly, setBudgetOnly] = useState(false);
+  const budgets = useMemo(() => prefs.project_budgets ?? {}, [prefs.project_budgets]);
+  const budgetCount = projects.filter((p) => budgets[p.project]).length;
+  const overBudget = projects.filter(
+    (p) => budgets[p.project] && p.total_cost >= budgets[p.project],
+  ).length;
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return projects.filter(
+      (p) =>
+        (!q || p.project.toLowerCase().includes(q)) &&
+        (!budgetOnly || budgets[p.project]),
+    );
+  }, [projects, search, budgetOnly, budgets]);
+  const filtering = search.trim() !== "" || budgetOnly;
+  const tableRows = showAll || filtering ? filtered : filtered.slice(0, TOP_N);
 
   // Pie data: top 8 + "Others"
   const pieData = useMemo(() => {
@@ -107,13 +130,12 @@ export function Projects() {
           sub={projects.length > 0 ? `$${projects[0].total_cost.toFixed(2)}` : ""}
         />
         <MetricCard
-          label="Paperclip"
-          value={
-            "$" +
-            projects
-              .filter((p) => p.project === "Paperclip")
-              .reduce((s, p) => s + p.total_cost, 0)
-              .toFixed(2)
+          label="Over Budget"
+          value={budgetCount > 0 ? String(overBudget) : "—"}
+          sub={
+            budgetCount > 0
+              ? `of ${budgetCount} with a budget`
+              : "Set budgets in Settings"
           }
         />
       </div>
@@ -190,7 +212,36 @@ export function Projects() {
 
       {/* Full table */}
       <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-        <h3 className="mb-3 text-sm font-medium">All Projects</h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">
+            {filtering
+              ? `${filtered.length} of ${projects.length} projects`
+              : showAll || projects.length <= TOP_N
+                ? "All Projects"
+                : `Top ${TOP_N} by cost`}
+          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search projects..."
+              aria-label="Search projects"
+              className="w-44 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1 text-xs outline-none placeholder:text-slate-600 focus:border-sky-500/50"
+            />
+            {budgetCount > 0 && (
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={budgetOnly}
+                  onChange={(e) => setBudgetOnly(e.target.checked)}
+                  className="accent-sky-500"
+                />
+                With budget
+              </label>
+            )}
+          </div>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
@@ -205,7 +256,7 @@ export function Projects() {
               </tr>
             </thead>
             <tbody>
-              {projects.map((p) => {
+              {tableRows.map((p) => {
                 const pct = totalCost > 0 ? (p.total_cost / totalCost) * 100 : 0;
                 return (
                   <tr
@@ -220,17 +271,7 @@ export function Projects() {
                       {pct.toFixed(1)}%
                     </td>
                     <td className="py-1.5">
-                      <span
-                        className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                          p.primary_model?.includes("opus")
-                            ? "bg-rose-500/20 text-rose-400"
-                            : p.primary_model?.includes("sonnet")
-                              ? "bg-sky-500/20 text-sky-400"
-                              : "bg-emerald-500/20 text-emerald-400"
-                        }`}
-                      >
-                        {p.primary_model?.split("-").pop() || "?"}
-                      </span>
+                      <ModelBadge model={p.primary_model} />
                     </td>
                     <td className="py-1.5 text-right font-mono text-slate-400">
                       {p.machines_used}
@@ -264,7 +305,18 @@ export function Projects() {
               })}
             </tbody>
           </table>
+          {filtering && filtered.length === 0 && (
+            <p className="py-4 text-center text-xs text-slate-500">No projects match.</p>
+          )}
         </div>
+        {!filtering && projects.length > TOP_N && (
+          <button
+            onClick={() => setShowAll((v) => !v)}
+            className="mt-3 text-[11px] font-medium text-sky-400 hover:text-sky-300"
+          >
+            {showAll ? `Show top ${TOP_N}` : `Show all ${projects.length} projects`}
+          </button>
+        )}
       </div>
     </div>
   );
