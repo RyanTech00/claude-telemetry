@@ -21,7 +21,13 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   );
 
   const data = await response.json();
-  return new Response(JSON.stringify(data), {
+  // Never send the per-machine api_key to the browser — no page needs it.
+  // (Stripped here rather than with ?select=..., so new columns such as
+  // sync_interval_minutes come through without breaking older schemas.)
+  const safe = Array.isArray(data)
+    ? data.map(({ api_key: _omit, ...rest }: Record<string, unknown>) => rest)
+    : data;
+  return new Response(JSON.stringify(safe), {
     status: response.status,
     headers: { "Content-Type": "application/json" },
   });

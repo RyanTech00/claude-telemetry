@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { MetricCard } from "../components/cards/MetricCard";
 import { MachineCard } from "../components/cards/MachineCard";
 import { DailyCostChart } from "../components/charts/DailyCostChart";
@@ -10,8 +10,12 @@ import { DateRangePicker } from "../components/filters/DateRangePicker";
 import { useUsageData } from "../hooks/useUsageData";
 import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
-import { fetchRateLimits } from "../lib/api";
+import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
+import { PlanLimits } from "../components/PlanLimits";
 import { rangeToDate, formatTokens } from "../lib/dateUtils";
+import { useModelUsage } from "../hooks/useModelUsage";
+import { byFamily, byModel } from "../lib/models";
+import { IconActivity, IconCalendar, IconChip, IconDollar, IconFolder, IconLayers, IconPiggy } from "../components/icons";
 
 export function Overview() {
   const [range, setRange] = useState("30d");
@@ -20,24 +24,8 @@ export function Overview() {
   const { prefs } = usePreferences();
   const { machineId } = useMachineFilter();
 
-  const [rateLimits, setRateLimits] = useState<{
-    window_5h_percent?: number;
-    window_1w_percent?: number;
-  } | null>(null);
-
-  useEffect(() => {
-    fetchRateLimits(machineId, "1")
-      .then((data) => {
-        const arr = data as Array<Record<string, unknown>>;
-        if (arr.length > 0) {
-          setRateLimits({
-            window_5h_percent: arr[0].window_5h_percent as number | undefined,
-            window_1w_percent: arr[0].window_1w_percent as number | undefined,
-          });
-        }
-      })
-      .catch((e) => { console.warn("Rate limits unavailable:", e.message); });
-  }, [machineId]);
+  // Refreshed in place while the page is open.
+  const { view: rateLimits } = useLatestRateLimit(machineId);
 
   const totalCost = summary.reduce((s, r) => s + r.total_cost, 0);
   const totalTokens = summary.reduce((s, r) => s + r.total_tokens, 0);
@@ -46,8 +34,9 @@ export function Overview() {
   const topProject = projects.length > 0 ? projects[0].project : "—";
   const machineCount = machines.length;
 
-  const opusCost = summary.reduce((s, r) => s + r.opus_cost, 0);
-  const opusPct = totalCost > 0 ? ((opusCost / totalCost) * 100).toFixed(0) : "0";
+  const { rows: modelRows } = useModelUsage(dateRange);
+  const topFamily = byFamily(modelRows)[0];
+  const topModel = byModel(modelRows)[0];
 
   if (error) {
     return (
@@ -87,88 +76,86 @@ export function Overview() {
           label="Total Cost"
           value={`$${totalCost.toFixed(2)}`}
           sub={`${range} period`}
+          icon={<IconDollar size={14} />}
+          accent="sky"
         />
         <MetricCard
           label="Avg Daily"
           value={`$${avgDaily.toFixed(2)}`}
           sub={`${daysActive} active days`}
+          icon={<IconActivity size={14} />}
+          accent="violet"
         />
         <MetricCard
           label="Total Tokens"
           value={formatTokens(totalTokens)}
           sub="all models"
+          icon={<IconLayers size={14} />}
+          accent="emerald"
         />
         <MetricCard
           label="Days Active"
           value={String(daysActive)}
           sub={`of ${range.replace("d", "")} days`}
+          icon={<IconCalendar size={14} />}
+          accent="amber"
         />
         <MetricCard
           label="Top Project"
-          value={topProject.length > 15 ? topProject.slice(0, 15) + "..." : topProject}
+          value={topProject}
+          textValue
           sub={projects.length > 0 ? `$${projects[0].total_cost.toFixed(2)}` : ""}
+          icon={<IconFolder size={14} />}
+          accent="slate"
         />
         <MetricCard
-          label="Opus %"
-          value={`${opusPct}%`}
-          sub={`$${opusCost.toFixed(2)}`}
+          label="Top Model"
+          value={topModel ? topModel.label : "—"}
+          textValue
+          sub={topFamily ? `${topFamily.label} family · ${(topFamily.share * 100).toFixed(0)}% of cost` : ""}
+          icon={<IconChip size={14} />}
+          accent="rose"
         />
-        {prefs.plan_cost != null && prefs.plan_cost > 0 && (() => {
-          const apiEquiv = daysActive > 0 ? (totalCost / daysActive) * 30 : totalCost;
-          const savings = apiEquiv - prefs.plan_cost;
-          const savingsPct = apiEquiv > 0 ? (savings / apiEquiv) * 100 : 0;
-          return (
-            <MetricCard
-              label="Plan Savings"
-              value={`$${Math.abs(savings).toFixed(0)}`}
-              sub={`Plan: $${prefs.plan_cost}/mo | API: $${apiEquiv.toFixed(0)} | ${savingsPct > 0 ? "Saving" : "Over"} ${Math.abs(savingsPct).toFixed(0)}%`}
-              trend={savings > 0 ? `${savingsPct.toFixed(0)}% saved` : `${Math.abs(savingsPct).toFixed(0)}% over`}
-              trendUp={savings > 0}
-            />
-          );
-        })()}
       </div>
 
-      {/* Rate limit bars */}
-      {rateLimits && (rateLimits.window_5h_percent != null || rateLimits.window_1w_percent != null) && (
-        <div className="grid grid-cols-2 gap-4">
-          {rateLimits.window_5h_percent != null && (
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-              <p className="text-xs font-medium text-slate-400 mb-2">Rate Limit (5h)</p>
-              <div className="h-3 rounded-full bg-white/[0.04]">
-                <div
-                  className={`h-3 rounded-full transition-all ${
-                    rateLimits.window_5h_percent > 80 ? "bg-rose-500" : rateLimits.window_5h_percent > 50 ? "bg-amber-500" : "bg-emerald-500"
-                  }`}
-                  style={{ width: `${Math.min(100, rateLimits.window_5h_percent)}%` }}
-                />
+      {/* Plan limits (as in the Claude app) + plan savings */}
+      {(() => {
+        // Wait for usage data, otherwise it briefly shows "$200 · 0% over".
+        const hasPlan = prefs.plan_cost != null && prefs.plan_cost > 0 && daysActive > 0;
+        // Shown even when stale, so an old number is never mistaken for a current one.
+        const hasLimits = !!rateLimits?.updatedAt;
+        if (!hasPlan && !hasLimits) return null;
+        const apiEquiv = daysActive > 0 ? (totalCost / daysActive) * 30 : totalCost;
+        const savings = apiEquiv - (prefs.plan_cost ?? 0);
+        const savingsPct = apiEquiv > 0 ? (savings / apiEquiv) * 100 : 0;
+        return (
+          <div className="grid gap-4 lg:grid-cols-3">
+            {hasLimits && rateLimits && (
+              <div className={hasPlan ? "lg:col-span-2" : "lg:col-span-3"}>
+                <PlanLimits view={rateLimits} showLink />
               </div>
-              <p className="mt-1 text-xs font-mono text-slate-400">{rateLimits.window_5h_percent.toFixed(1)}%</p>
-            </div>
-          )}
-          {rateLimits.window_1w_percent != null && (
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-              <p className="text-xs font-medium text-slate-400 mb-2">Rate Limit (1w)</p>
-              <div className="h-3 rounded-full bg-white/[0.04]">
-                <div
-                  className={`h-3 rounded-full transition-all ${
-                    rateLimits.window_1w_percent > 80 ? "bg-rose-500" : rateLimits.window_1w_percent > 50 ? "bg-amber-500" : "bg-emerald-500"
-                  }`}
-                  style={{ width: `${Math.min(100, rateLimits.window_1w_percent)}%` }}
-                />
-              </div>
-              <p className="mt-1 text-xs font-mono text-slate-400">{rateLimits.window_1w_percent.toFixed(1)}%</p>
-            </div>
-          )}
-        </div>
-      )}
+            )}
+            {hasPlan && (
+              <MetricCard
+                label="Plan Savings"
+                value={`$${Math.abs(savings).toFixed(0)}`}
+                sub={`$${prefs.plan_cost}/mo plan vs ~$${apiEquiv.toFixed(0)}/mo at API prices`}
+                trend={savings > 0 ? `${savingsPct.toFixed(0)}% saved` : `${Math.abs(savingsPct).toFixed(0)}% over`}
+                trendUp={savings > 0}
+                icon={<IconPiggy size={14} />}
+                accent="emerald"
+              />
+            )}
+          </div>
+        );
+      })()}
 
       {/* Charts row */}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <DailyCostChart data={summary} />
+          <DailyCostChart rows={modelRows} />
         </div>
-        <ModelBreakdown data={summary} />
+        <ModelBreakdown rows={modelRows} />
       </div>
 
       {/* Monthly + Machines */}
@@ -181,7 +168,9 @@ export function Overview() {
               <MachineCard
                 key={m.machine_id}
                 name={m.machine_name}
-                lastSync={m.last_activity}
+                lastSync={m.last_sync_at}
+                lastActivityDate={m.last_activity}
+                syncIntervalMinutes={m.sync_interval_minutes}
                 cost={m.total_cost}
                 tokens={m.total_tokens}
                 topProject={m.top_project}

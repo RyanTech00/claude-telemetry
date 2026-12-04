@@ -14,7 +14,7 @@ Lightweight Python agent that collects Claude Code usage data and syncs to Supab
 ## Prerequisites
 
 - Python 3.11+
-- Node.js 18+ (for `npx ccusage`)
+- Nothing else: Node.js comes as a Python dependency, and `setup` installs a pinned ccusage in `~/.claude-telemetry/tools`
 - Supabase project (see [supabase/README.md](../supabase/README.md))
 
 ## Install
@@ -93,13 +93,14 @@ cc-telemetry doctor
 
 ## How It Works
 
-The agent does **not** parse JSONL files directly. It calls `ccusage` as the parsing layer:
+The agent does **not** parse usage JSONL files directly. It runs a pinned `ccusage` (bundled Node.js, no global install) as the parsing layer:
 
-1. `npx ccusage daily --json --instances` — daily usage by project and model
-2. `npx ccusage session --json` — session-level usage
-3. Reads `~/.claude/stats-cache.json` — hour counts, activity data
-4. Adds `machine_id` to all records
-5. UPSERTs to Supabase with incremental sync
+1. `ccusage claude daily --json --instances` — daily usage by project and model
+2. `ccusage claude session --json` — session-level usage
+3. Reads `~/.claude/statusline.jsonl` — 5-hour and weekly rate limits, written by our status line
+4. Reads `~/.claude/stats-cache.json` — hour counts, activity data
+5. Adds `machine_id` to all records
+6. UPSERTs to Supabase with incremental sync
 
 When **hooks** are configured, sync also triggers automatically on session end (with 2-minute debounce).
 

@@ -2,7 +2,7 @@ import { useState, useMemo, useCallback, useEffect } from "react";
 import { useUsageData } from "../hooks/useUsageData";
 import { deleteMachine, fetchMachines } from "../lib/api";
 import { rangeToDate, formatTokens } from "../lib/dateUtils";
-import { getStatusDisplay } from "../lib/machineStatus";
+import { getStatusDisplay, formatDateTime, formatRelative } from "../lib/machineStatus";
 import { DateRangePicker } from "../components/filters/DateRangePicker";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
 import {
@@ -23,14 +23,16 @@ export function Machines() {
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [, setRefresh] = useState(0);
 
-  // Fetch last_sync_at from machines table (TIMESTAMPTZ, not DATE like get_machine_summary)
-  const [syncMap, setSyncMap] = useState<Map<string, string>>(new Map());
+  // last_sync_at (TIMESTAMPTZ) + sync interval from the machines table. Since
+  // migration 007 get_machine_summary returns them too; this keeps older
+  // databases working.
+  const [syncMap, setSyncMap] = useState<Map<string, { at: string; interval: number | null }>>(new Map());
   useEffect(() => {
     fetchMachines(false)
       .then((rows) => {
-        const map = new Map<string, string>();
-        for (const r of rows as Array<{ id: string; last_sync_at: string | null }>) {
-          if (r.last_sync_at) map.set(r.id, r.last_sync_at);
+        const map = new Map<string, { at: string; interval: number | null }>();
+        for (const r of rows as Array<{ id: string; last_sync_at: string | null; sync_interval_minutes?: number | null }>) {
+          if (r.last_sync_at) map.set(r.id, { at: r.last_sync_at, interval: r.sync_interval_minutes ?? null });
         }
         setSyncMap(map);
       })
@@ -80,7 +82,7 @@ export function Machines() {
 
       {/* Comparison chart */}
       {machines.length > 0 && (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-4 text-sm font-medium">Cost by Machine</h3>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart
@@ -118,13 +120,14 @@ export function Machines() {
       {/* Machine cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {machines.map((m) => {
-          const lastSyncAt = syncMap.get(m.machine_id) || null;
-          const badge = getStatusDisplay(lastSyncAt);
+          const sync = syncMap.get(m.machine_id);
+          const lastSyncAt = sync?.at ?? m.last_sync_at ?? null;
+          const badge = getStatusDisplay(lastSyncAt, undefined, sync?.interval ?? m.sync_interval_minutes);
           const pct = totalCost > 0 ? ((m.total_cost / totalCost) * 100).toFixed(0) : "0";
           return (
             <div
               key={m.machine_id}
-              className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 space-y-3"
+              className="card p-4 space-y-3"
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-medium text-sm">{m.machine_name}</h3>
@@ -162,8 +165,8 @@ export function Machines() {
                 </div>
                 <div>
                   <p className="text-slate-500">Last Activity</p>
-                  <p className="font-mono font-medium text-[10px]">
-                    {lastSyncAt ? lastSyncAt.slice(0, 19).replace("T", " ") : m.last_activity || "never"}
+                  <p className="font-mono font-medium text-[10px]" title={lastSyncAt ? formatRelative(lastSyncAt) ?? "" : ""}>
+                    {formatDateTime(lastSyncAt) ?? m.last_activity ?? "never"}
                   </p>
                 </div>
               </div>
@@ -179,7 +182,7 @@ export function Machines() {
       </div>
 
       {machines.length === 0 && !loading && (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-8 text-center">
+        <div className="card p-8 text-center">
           <p className="text-sm text-slate-400">No machines registered yet</p>
           <p className="mt-1 text-xs text-slate-600">
             Go to Deploy to add your first machine

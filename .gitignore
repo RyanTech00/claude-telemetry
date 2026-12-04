@@ -39,3 +39,6 @@ desktop.ini
 # Claude Code
 .claude/
 claude-telemetry-v*.md
+# Generated at build time (dashboard/scripts/bundle-migrations.mjs)
+dashboard/functions/_shared/migrations.generated.ts
+dashboard/functions/_shared/version.generated.ts

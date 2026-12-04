@@ -8,7 +8,10 @@ const PUBLIC_PATHS = [
   "/api/auth/login",
   "/api/auth/callback",
   "/api/auth/me",
+  "/api/auth/telegram",
   "/api/cron-check-notifications",
+  // Telegram button presses: checked against the secret Telegram sends with each call.
+  "/api/telegram-webhook",
 ];
 
 function isPublicPath(pathname: string): boolean {

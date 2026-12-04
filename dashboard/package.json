@@ -1,12 +1,14 @@
 {
   "name": "claude-usage-dashboard",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "migrations": "node scripts/bundle-migrations.mjs",
+    "build": "node scripts/bundle-migrations.mjs && tsc -b && tsc --noEmit -p functions && vite build",
+    "preview": "vite preview",
+    "test": "node scripts/bundle-migrations.mjs && node tests/subscription.test.mjs && node tests/releases.test.mjs && node tests/live-limits.test.mjs && node tests/db-migrations.test.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

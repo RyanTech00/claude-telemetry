@@ -3,6 +3,25 @@ interface Env {
   SUPABASE_SERVICE_KEY: string;
 }
 
+/** Never send the Telegram bot token to the browser: replace it with a status. */
+function sanitize(row: Record<string, unknown>): Record<string, unknown> {
+  if (!("telegram" in row)) return row;
+  const tg = row.telegram as
+    | { bot_token?: string; chat_id?: number | null; enabled?: boolean; bot_username?: string; chat_name?: string }
+    | null;
+  return {
+    ...row,
+    telegram: tg
+      ? {
+          connected: !!tg.bot_token && tg.chat_id != null,
+          enabled: !!tg.enabled,
+          bot_username: tg.bot_username ?? null,
+          chat_name: tg.chat_name ?? null,
+        }
+      : null,
+  };
+}
+
 async function getUserId(request: Request, env: Env): Promise<string | null> {
   const authHeader = request.headers.get("Authorization");
   if (!authHeader?.startsWith("Bearer ")) return null;
@@ -42,7 +61,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const rows = (await getRes.json()) as Array<Record<string, unknown>>;
 
   if (rows.length > 0) {
-    return new Response(JSON.stringify(rows[0]), {
+    return new Response(JSON.stringify(sanitize(rows[0])), {
       headers: { "Content-Type": "application/json" },
     });
   }
@@ -123,7 +142,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
   const updated = await res.json();
   const result = Array.isArray(updated) ? updated[0] : updated;
 
-  return new Response(JSON.stringify(result), {
+  return new Response(JSON.stringify(result && typeof result === "object" ? sanitize(result) : result), {
     status: res.status,
     headers: { "Content-Type": "application/json" },
   });

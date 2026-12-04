@@ -177,10 +177,11 @@ export async function fetchStatsExtra(machineId?: string) {
   });
 }
 
-export async function fetchRateLimits(machineId?: string, limit?: string) {
+export async function fetchRateLimits(machineId?: string, limit?: string, since?: string) {
   return fetchJson("rate-limits", {
     machine_id: machineId,
     limit,
+    since,
   });
 }
 
@@ -253,6 +254,110 @@ export async function fetchBlocks(opts?: {
   });
 }
 
+// --- Effort ---
+
+export interface EffortBreakdownRow {
+  machine_id: string;
+  model: string;
+  effort: string;
+  messages: number;
+  input_tokens: number;
+  output_tokens: number;
+  cache_creation_tokens: number;
+  cache_read_tokens: number;
+  total_tokens: number;
+}
+
+export async function fetchEffortBreakdown(
+  startDate: string,
+  endDate: string,
+  machineId?: string,
+): Promise<EffortBreakdownRow[]> {
+  return fetchJson("effort-breakdown", {
+    start_date: startDate,
+    end_date: endDate,
+    machine_id: machineId,
+  });
+}
+
+// --- Per-model usage (migration 007) ---
+
+export async function fetchModelUsage(
+  startDate: string,
+  endDate: string,
+  machineId?: string,
+): Promise<import("./models").ModelUsageRow[]> {
+  return fetchJson("model-usage", { start_date: startDate, end_date: endDate, machine_id: machineId });
+}
+
+// --- Data retention (migration 007) ---
+
+export interface RetentionSettings {
+  enabled: boolean;
+  sync_log_days: number | null;
+  rate_limits_raw_days: number | null;
+  rate_limits_days: number | null;
+  gap_blocks_days: number | null;
+  notifications_days: number | null;
+  blocks_days: number | null;
+  sessions_days: number | null;
+  last_run_at: string | null;
+  last_result: Record<string, unknown> | null;
+}
+
+export interface StorageStats {
+  database_bytes: number;
+  tables: Array<{ table_name: string; row_estimate: number; total_bytes: number }>;
+}
+
+export interface RetentionInfo {
+  settings: RetentionSettings | null;
+  storage: StorageStats | null;
+  migration_required: boolean;
+}
+
+export async function fetchRetention(): Promise<RetentionInfo> {
+  return fetchJson("retention");
+}
+
+export async function updateRetention(
+  settings: Partial<Omit<RetentionSettings, "last_run_at" | "last_result">>,
+): Promise<RetentionSettings> {
+  return postJson("retention", { settings });
+}
+
+export async function runRetentionNow(): Promise<Record<string, unknown>> {
+  return postJson("retention", { action: "run" });
+}
+
+// --- Telegram (migration 007) ---
+
+export interface TelegramStatus {
+  configured: boolean;
+  connected: boolean;
+  enabled: boolean;
+  bot_username: string | null;
+  chat_name: string | null;
+  link: string | null;
+  error?: string;
+}
+
+/** Calls /api/telegram; throws an Error carrying the server's readable message. */
+export async function telegramAction(
+  action: "status" | "connect" | "verify" | "test" | "toggle" | "disconnect",
+  extra: Record<string, unknown> = {},
+): Promise<TelegramStatus> {
+  const res = await fetch(`${API_BASE}/telegram`, {
+    method: action === "status" ? "GET" : "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: action === "status" ? undefined : JSON.stringify({ action, ...extra }),
+  });
+  if (res.status === 401) handleUnauthorized();
+  const data = (await res.json().catch(() => ({}))) as TelegramStatus & { error?: string };
+  if (!res.ok) throw new Error(data.error || `Telegram setup failed (${res.status})`);
+  return data;
+}
+
 // --- Preferences ---
 
 export interface NotificationPrefs {
@@ -261,6 +366,10 @@ export interface NotificationPrefs {
   types: {
     project_budget: boolean;
     rate_limit: boolean;
+    /** Claude plan renewal reminders and payment problems (default on) */
+    subscription?: boolean;
+    /** A new release is out (default on) */
+    release?: boolean;
   };
 }
 
@@ -393,4 +502,83 @@ export async function downloadExport(
   a.download = filename;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+// --- Database schema updates (functions/api/db-migrations.ts) ---
+
+export interface PendingMigration {
+  version: number;
+  name: string;
+  title: string;
+}
+
+export interface DbStatus {
+  current: number;
+  latest: number;
+  pending: PendingMigration[];
+  tracked: boolean;
+  project_ref: string | null;
+}
+
+export interface DbUpdateResult {
+  applied: PendingMigration[];
+  skipped: PendingMigration[];
+  failed: (PendingMigration & { error: string }) | null;
+  current: number;
+  latest: number;
+}
+
+export function fetchDbStatus(): Promise<DbStatus> {
+  return fetchJson<DbStatus>("db-migrations");
+}
+
+/** Applies the pending migrations. The token is sent once and never stored. */
+export async function applyDbMigrations(token: string): Promise<DbUpdateResult> {
+  const res = await fetch(`${API_BASE}/db-migrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ token }),
+  });
+  if (res.status === 401) handleUnauthorized();
+  const data = (await res.json().catch(() => ({}))) as DbUpdateResult & { error?: string };
+  if (res.status === 422 && data.failed) return data; // stopped at a failing migration
+  if (!res.ok) throw new Error(data.error || `API error ${res.status}`);
+  return data;
+}
+
+// --- Versions and agent updates (functions/api/versions.ts) ---
+
+export interface AgentUpdate {
+  target_version: string;
+  status: "pending" | "running" | "done" | "failed";
+  requested_via: string;
+  message: string | null;
+  requested_at: string;
+  finished_at: string | null;
+}
+
+export interface VersionsInfo {
+  dashboard: string;
+  latest: { version: string; name: string; url: string; published_at: string | null } | null;
+  database: { current: number; latest: number } | null;
+  machines: Array<{
+    id: string;
+    name: string;
+    agent_version: string | null;
+    last_sync_at: string | null;
+    is_active: boolean | null;
+    update: AgentUpdate | null;
+  }>;
+}
+
+export function fetchVersions(): Promise<VersionsInfo> {
+  return fetchJson<VersionsInfo>("versions");
+}
+
+export function requestAgentUpdate(): Promise<{ message: string; requested: string[] }> {
+  return postJson("versions", { action: "update_agents" });
+}
+
+export function sendReleasePreview(): Promise<{ ok: boolean }> {
+  return postJson("versions", { action: "telegram_preview" });
 }

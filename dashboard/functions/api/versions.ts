@@ -1,0 +1,66 @@
+/**
+ * GET  /api/versions → dashboard, database and agent versions vs the latest release
+ * POST /api/versions { action: "update_agents" }     ask outdated agents to update
+ * POST /api/versions { action: "telegram_preview" }  send the release message to your Telegram
+ */
+
+import { DASHBOARD_VERSION } from "../_shared/version.generated";
+import { describe, latestUpdates, loadMachines, requestAgentUpdates } from "../_shared/agentUpdates";
+import { dbStatus } from "../_shared/dbMigrations";
+import { latestRelease, releaseMessage, type ReleaseEnv } from "../_shared/releases";
+import { json, mayChange, sb, signedInUser, type SbEnv } from "../_shared/supabase";
+import { ensureWebhook, tg, type TelegramConfig } from "../_shared/telegramWebhook";
+
+type Env = SbEnv & ReleaseEnv;
+
+export const onRequestGet: PagesFunction<Env> = async ({ env }) => {
+  const [latest, machines, updates, db] = await Promise.all([
+    latestRelease(env),
+    loadMachines(env),
+    latestUpdates(env),
+    dbStatus(env).catch(() => null),
+  ]);
+  return json({
+    dashboard: DASHBOARD_VERSION,
+    latest: latest && { version: latest.version, name: latest.name, url: latest.url, published_at: latest.published_at },
+    database: db && { current: db.current, latest: db.latest },
+    machines: machines.map((m) => ({ ...m, update: updates.get(m.id) ?? null })),
+  });
+};
+
+export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
+  const user = await signedInUser(request, env);
+  if (!user) return json({ error: "Sign in again." }, 401);
+  if (!mayChange(env, user.email)) return json({ error: "Your account can't do this." }, 403);
+  const body = (await request.json().catch(() => ({}))) as { action?: string };
+
+  const latest = await latestRelease(env);
+  if (!latest) return json({ error: "Couldn't read the latest release from GitHub. Try again in a minute." }, 502);
+
+  if (body.action === "update_agents") {
+    try {
+      const r = await requestAgentUpdates(env, latest.version, { via: "dashboard", userId: user.id });
+      return json({ ...r, message: describe(r, latest.version) });
+    } catch {
+      return json({ error: "The database needs an update first (Settings → Database)." }, 409);
+    }
+  }
+
+  if (body.action === "telegram_preview") {
+    const res = await sb(env, `user_preferences?user_id=eq.${encodeURIComponent(user.id)}&select=telegram`);
+    let cfg = res.ok ? ((await res.json()) as Array<{ telegram: TelegramConfig | null }>)[0]?.telegram ?? null : null;
+    if (!cfg?.bot_token || cfg.chat_id == null) return json({ error: "Connect Telegram first." }, 400);
+    cfg = await ensureWebhook(env, user.id, cfg, new URL(request.url).origin);
+    const msg = releaseMessage(latest, DASHBOARD_VERSION, await loadMachines(env));
+    const sent = await tg(cfg!.bot_token as string, "sendMessage", {
+      chat_id: cfg!.chat_id,
+      text: msg.text,
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+      reply_markup: msg.reply_markup,
+    });
+    return sent.ok ? json({ ok: true }) : json({ error: `Telegram didn't take the message: ${sent.description ?? "error"}` }, 502);
+  }
+
+  return json({ error: "Unknown action" }, 400);
+};

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cc-telemetry"
-version = "0.3.1"
+version = "0.4.0"
 description = "Multi-PC Claude Code usage tracker — agent, real-time hooks, MCP server, and dashboard sync"
 readme = "README.md"
 license = "MIT"
@@ -28,6 +28,8 @@ dependencies = [
     "click>=8.1",
     "python-dateutil>=2.9",
     "mcp>=1.0",
+    # Node.js runtime for the bundled ccusage (no separate Node install needed)
+    "nodejs-wheel-binaries>=22",
 ]
 
 [project.urls]
@@ -47,3 +49,5 @@ dev = [
     "pytest-cov>=5.0",
     "build",
 ]
+[tool.pytest.ini_options]
+markers = ["real_plan_usage: run the real plan_usage.read_plan_usage (with fakes for HTTP)"]

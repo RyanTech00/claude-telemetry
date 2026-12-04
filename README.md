@@ -34,13 +34,14 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - Dark-mode dashboard with interactive charts (Recharts)
 - **5-hour block tracking** with active block card, burn rate, and multi-PC timeline
 - **Plan vs API cost comparison** (Pro/Max 5x/Max 20x/Custom)
-- **Rate limit progress bars** (5-hour + weekly windows)
+- **Plan limits from Claude** (5-hour session, weekly, per model), kept up to date every few minutes and refreshed in place on open pages
 - **Usage pace calculator** with trend detection
 - **Project budget tracker** with alerts at 90%/100%
 - **Weekly usage reports** with daily/weekly toggle
 - Cross-machine usage pace comparison
 - Model mix analysis (Opus/Sonnet/Haiku breakdown)
-- Supabase Auth (magic link login) with email whitelist
+- Reasoning effort breakdown (low → max) per model and per machine, read directly from Claude Code transcripts
+- Sign in with a code from your Telegram bot, or a Supabase magic link; email whitelist
 - Cloudflare Workers proxy (zero exposed keys in frontend)
 - Deploy page with copy-paste agent install commands
 - Statusline auto-setup for rate limit tracking
@@ -49,9 +50,12 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
 - **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
-- **Webhook notifications** — Discord/Slack alerts for budget and rate limit thresholds
+- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack webhooks, for budget and rate limit thresholds, plan renewals and new releases (on Telegram with a button that updates your agents)
+- **Every Claude model** — families and versions (Opus, Sonnet, Haiku, Fable, and future ones) are detected from your data
+- **Light and dark theme** — or follow the system setting
 - **Setup wizard** (`cc-telemetry setup`) — one command configures hooks, MCP, statusline, daemon
 - **Doctor** (`cc-telemetry doctor`) — 10-point health check for all components
+- **Data retention policy** — daily cleanup keeps the database inside the Supabase free tier, with storage usage in Settings
 
 ## Quick Start
 
@@ -65,6 +69,12 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
    3. [`supabase/migrations/003_user_preferences.sql`](supabase/migrations/003_user_preferences.sql)
    4. [`supabase/migrations/004_blocks.sql`](supabase/migrations/004_blocks.sql)
    5. [`supabase/migrations/005_notifications.sql`](supabase/migrations/005_notifications.sql)
+   6. [`supabase/migrations/006_effort_usage.sql`](supabase/migrations/006_effort_usage.sql)
+   7. [`supabase/migrations/007_retention_and_fixes.sql`](supabase/migrations/007_retention_and_fixes.sql)
+   8. [`supabase/migrations/008_plan_usage.sql`](supabase/migrations/008_plan_usage.sql)
+   9. [`supabase/migrations/009_versions_and_updates.sql`](supabase/migrations/009_versions_and_updates.sql)
+
+   Or skip this step: once the dashboard is up and you've signed in, *Settings → Database* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
    - **Site URL:** `https://your-app.pages.dev`
    - **Redirect URLs:** add same URL
@@ -81,6 +91,8 @@ npx wrangler pages secret put SUPABASE_URL        # paste Project URL
 npx wrangler pages secret put SUPABASE_SERVICE_KEY # paste service_role key
 npx wrangler pages secret put ALLOWED_EMAILS       # e.g. "you@email.com,friend@email.com"
 npx wrangler pages secret put CRON_SECRET          # random string for webhook cron auth
+# Optional, for forks: follow your own releases (default RyanTech00/claude-telemetry)
+# npx wrangler pages secret put GITHUB_REPO        # e.g. "you/claude-telemetry"
 npm run build
 npx wrangler pages deploy dist
 ```
@@ -88,10 +100,7 @@ npx wrangler pages deploy dist
 ### Step 3 — Agent (each PC)
 
 ```bash
-# Prerequisites
-npm install -g ccusage ccost
-
-# Install
+# Install (Python 3.11+; Node.js and ccusage are included)
 pip install cc-telemetry
 
 # Setup wizard (configures hooks, MCP, statusline, daemon — all in one)
@@ -224,8 +233,18 @@ After these 3 steps, nothing remains — no data, no services, no secrets.
 | Agent | Python 3.11+, ccusage | Local (each PC) |
 | Dashboard | React 18, Vite, TailwindCSS, Recharts | Cloudflare Pages |
 | Database | PostgreSQL | Supabase (free tier) |
-| Auth | Magic Link | Supabase Auth |
+| Auth | Telegram code or magic link | Supabase Auth |
 | API Proxy | Pages Functions | Cloudflare Workers |
+
+## Contributors
+
+Thank you to everyone who made claude-telemetry better:
+
+| | Contributor | Contribution | Version |
+|---|---|---|---|
+| <img src="https://github.com/simoosh.png?size=80" width="40" height="40" alt="simoosh" /> | [@simoosh](https://github.com/simoosh) | Reasoning effort tracking per model and per machine ([#6](https://github.com/RyanTech00/claude-telemetry/pull/6)) | v0.4.0 |
+
+Want to be on this list? See [CONTRIBUTING.md](CONTRIBUTING.md). Every merged pull request is credited here, in the release notes and on the [docs site](https://claude-telemetry.ryanbarbosa.com/contributors).
 
 ## Support
 
@@ -249,7 +268,7 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.3.1** — statusLine fix, hook script migration, doctor timeout fix.
+Latest: **v0.4.0** — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
 
 ## License
 

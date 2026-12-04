@@ -46,11 +46,8 @@ function getCommands(
     {
       step: "1",
       label: "Install",
-      code: [
-        "npm install -g ccusage ccost",
-        "pip install cc-telemetry",
-      ].join("\n"),
-      warning: "Requires Node.js 18+ and Python 3.11+.",
+      code: "pip install cc-telemetry",
+      warning: "Requires Python 3.11+. Node.js and ccusage come with it, nothing else to install.",
     },
     {
       step: "2",
@@ -213,7 +210,7 @@ export function Deploy() {
       </div>
 
       {/* Config form */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5 space-y-4">
+      <div className="card p-5 space-y-4">
         <div>
           <label className="block text-xs font-medium text-slate-400 mb-1">
             Machine Name
@@ -274,7 +271,7 @@ export function Deploy() {
           {commands.map((cmd) => (
             <div
               key={cmd.step}
-              className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4"
+              className="card p-4"
             >
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-sm font-medium">

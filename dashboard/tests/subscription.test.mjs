@@ -1,0 +1,160 @@
+// Tests the renewal estimate and the cron's subscription alerts (real code, fake Supabase/Telegram).
+// Run with npm test.
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import assert from "node:assert/strict";
+
+const slash = (p) => p.split("\\").join("/");
+const repo = slash(join(dirname(fileURLToPath(import.meta.url)), "..", ".."));
+const outDir = slash(mkdtempSync(join(tmpdir(), "cct-test-")));
+const { build } = createRequire(`${repo}/dashboard/package.json`)("esbuild");
+const opts = { format: "esm", platform: "neutral", bundle: true, logLevel: "error" };
+await build({ ...opts, entryPoints: [`${repo}/dashboard/src/lib/subscription.ts`], outfile: `${outDir}/subscription.mjs` });
+await build({ ...opts, entryPoints: [`${repo}/dashboard/functions/api/cron-check-notifications.ts`], outfile: `${outDir}/cron.mjs` });
+const lib = await import(pathToFileURL(`${outDir}/subscription.mjs`).href);
+const cron = await import(pathToFileURL(`${outDir}/cron.mjs`).href);
+
+const results = [];
+const check = (name, cond) => { assert.ok(cond, name); results.push("ok  " + name); };
+const D = (s) => new Date(s);
+
+// --- renewal estimate
+check("renews on the same day next month", lib.nextRenewal(D("2026-08-07T10:04:41Z"), D("2026-12-04T12:00:00Z")).toISOString() === "2026-12-07T10:04:41.000Z");
+check("after this month's day: next month", lib.nextRenewal(D("2026-08-07T10:04:41Z"), D("2026-12-07T11:00:00Z")).toISOString() === "2027-01-07T10:04:41.000Z");
+check("same day, before the time: today", lib.nextRenewal(D("2026-08-07T10:04:41Z"), D("2026-12-07T09:00:00Z")).toISOString() === "2026-12-07T10:04:41.000Z");
+check("started on the 31st: last day of February", lib.nextRenewal(D("2026-01-31T08:00:00Z"), D("2027-02-10T00:00:00Z")).toISOString() === "2027-02-28T08:00:00.000Z");
+check("... and back to the 31st in March", lib.nextRenewal(D("2026-01-31T08:00:00Z"), D("2027-03-01T00:00:00Z")).toISOString() === "2027-03-31T08:00:00.000Z");
+check("just subscribed: one month later", lib.nextRenewal(D("2026-12-04T10:00:00Z"), D("2026-12-04T10:00:00Z")).toISOString() === "2027-01-04T10:00:00.000Z");
+check("year change", lib.nextRenewal(D("2026-08-20T00:00:00Z"), D("2026-12-25T00:00:00Z")).toISOString() === "2027-01-20T00:00:00.000Z");
+check("labels", lib.untilLabel(D("2026-12-07T12:00:00Z"), D("2026-12-04T12:00:00Z")) === "in 3 days" &&
+  lib.untilLabel(D("2026-12-05T12:00:00Z"), D("2026-12-04T12:00:00Z")) === "tomorrow" &&
+  lib.untilLabel(D("2026-12-04T17:00:00Z"), D("2026-12-04T12:00:00Z")) === "in 5 hours");
+check("problems", lib.subscriptionProblem({ billingIssue: true }) && lib.subscriptionProblem({ paused: true }) &&
+  lib.subscriptionProblem({ status: "past_due" }) === "The subscription is past due." &&
+  lib.subscriptionProblem({ status: "active", billingIssue: false, paused: false }) === null &&
+  lib.subscriptionProblem({ status: "active", billingIssue: null, paused: null }) === null);
+check("no subscription in details", lib.parseSubscription({ limits: [] }) === null && lib.parseSubscription(null) === null);
+
+// --- cron
+const HOUR = 3_600_000;
+const monthBefore = (d) => { const x = new Date(d); x.setUTCMonth(x.getUTCMonth() - 1); return x; };
+let sub; // details.subscription served by the fake rate_limits
+let history = [];
+let telegrams = [];
+let prefs;
+let legacyDb = false;
+let limits = [10, 20]; // latest 5-hour and weekly %
+globalThis.fetch = async (input, init = {}) => {
+  const url = new URL(typeof input === "string" ? input : input.url);
+  const json = (d, status = 200) => new Response(JSON.stringify(d), { status });
+  if (url.hostname === "api.telegram.org") {
+    if (url.pathname.endsWith("/sendMessage")) telegrams.push(JSON.parse(init.body).text);
+    return json({ ok: true });
+  }
+  if (url.hostname === "api.github.com") return json({ message: "Not Found" }, 404); // no release yet: no release alerts here
+  if (url.pathname === "/rest/v1/machines") return json([]);
+  const path = url.pathname.replace("/rest/v1/", "");
+  if (path === "user_preferences") return json([prefs]);
+  if (path === "rate_limits") {
+    if (url.searchParams.get("select") === "details") {
+      if (legacyDb) return json({ code: "42703", message: "column rate_limits.details does not exist" }, 400);
+      return json(sub ? [{ details: { limits: [], subscription: sub } }] : []);
+    }
+    return json([{ window_5h_percent: limits[0], window_1w_percent: limits[1] }]);
+  }
+  if (path === "notification_history") {
+    if ((init.method ?? "GET") === "POST") { history.push(JSON.parse(init.body)); return json(null, 201); }
+    const type = url.searchParams.get("type").slice(3);
+    const since = Date.parse(url.searchParams.get("sent_at").slice(4));
+    return json(history.filter((h) => h.type === type && (h.sent_at ?? Date.now()) >= since));
+  }
+  if (path === "rpc/apply_retention") return json({ skipped: true });
+  if (path === "rpc/get_project_costs") return json([]);
+  throw new Error("unexpected " + url);
+};
+const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret" };
+const run = async (secret = "s3cret") => {
+  const r = await cron.onRequestPost({ request: new Request("https://app.test/api/cron-check-notifications", { method: "POST", headers: { "X-Cron-Secret": secret } }), env });
+  return { status: r.status, data: await r.json() };
+};
+const reset = () => { history = []; telegrams = []; };
+const now = Date.now();
+const makeSub = (renewInHours, extra = {}) => ({
+  plan: "Max 5x", status: "active", billing_type: "stripe_subscription",
+  started_at: monthBefore(new Date(now + renewInHours * HOUR)).toISOString(),
+  billing_issue: false, paused: false, checked_at: new Date(now - HOUR).toISOString(), ...extra,
+});
+prefs = { user_id: "u1", project_budgets: {}, notifications: { webhook_url: null, webhook_enabled: false, types: { project_budget: true, rate_limit: true } },
+  telegram: { bot_token: "123:abc", chat_id: 42, enabled: true } };
+
+check("cron still needs its secret", (await run("wrong")).status === 401 && telegrams.length === 0);
+
+sub = makeSub(66); reset();
+let r = await run();
+check("3 days before: one Telegram reminder", r.status === 200 && telegrams.length === 1 &&
+  telegrams[0].includes("Claude plan renews soon") && telegrams[0].includes("<b>Max 5x</b>") && telegrams[0].includes("in 3 days") &&
+  history[0].type.endsWith("_3d"));
+await run();
+check("... sent only once, even on later runs", telegrams.length === 1);
+history[0].sent_at = now - 2 * 24 * HOUR; // pretend it went out two days ago (not today)
+await run();
+check("... and not again the next day", telegrams.length === 1);
+
+sub = makeSub(20);
+await run();
+check("the day before: a second reminder", telegrams.length === 2 && telegrams[1].includes("in 20 hours") && history.at(-1).type.endsWith("_1d"));
+await run();
+check("... also only once", telegrams.length === 2);
+
+sub = makeSub(24 * 5); reset();
+await run();
+check("5 days away: nothing yet", telegrams.length === 0);
+
+sub = makeSub(66, { billing_issue: true }); reset();
+await run();
+check("payment problem: alert instead of the reminder", telegrams.length === 1 && telegrams[0].includes("needs attention") &&
+  telegrams[0].includes("problem with the payment"));
+await run();
+check("... at most once a day", telegrams.length === 1);
+
+sub = makeSub(66, { status: "canceled" }); reset();
+await run();
+check("plan no longer active: alert", telegrams.length === 1 && telegrams[0].includes("The subscription is canceled."));
+
+sub = makeSub(66, { checked_at: new Date(now - 4 * 24 * HOUR).toISOString() }); reset();
+await run();
+check("old subscription info: no alert", telegrams.length === 0);
+
+sub = makeSub(66); reset();
+prefs.notifications.types.subscription = false;
+await run();
+check("turned off in Settings: no alert", telegrams.length === 0);
+prefs.notifications.types.subscription = true;
+
+sub = null; reset();
+r = await run();
+check("no subscription info yet: nothing, no error", r.status === 200 && telegrams.length === 0);
+
+legacyDb = true; reset();
+r = await run();
+check("database without migration 008: nothing, no error", r.status === 200 && telegrams.length === 0);
+legacyDb = false;
+
+sub = makeSub(66, { plan: "<b>x</b>" }); reset();
+await run();
+check("plan text is escaped for Telegram", telegrams[0].includes("&lt;b&gt;x&lt;/b&gt;"));
+
+// --- 90% limit alerts remind you of free limit resets
+sub = null; reset(); limits = [95, 92];
+await run();
+const limitMsgs = telegrams.filter((t) => t.includes("rate limit at"));
+check("limit alerts at 90%+ mention free limit resets (5-hour and weekly)", limitMsgs.length === 2 &&
+  limitMsgs.every((t) => t.includes("free limit resets") && t.includes("<b>Settings → Usage</b>")) &&
+  limitMsgs.some((t) => t.includes("5-hour rate limit at <b>95.0%</b>")));
+limits = [10, 20];
+
+console.log(results.join("\n"));
+console.log(`\n${results.length} checks passed`);

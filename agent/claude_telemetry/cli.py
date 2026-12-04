@@ -27,6 +27,7 @@ from .config import (
     save_config,
 )
 from .collector import collect_daily_usage, collect_session_usage, collect_rate_limits, collect_blocks_usage
+from .effort import collect_effort_usage, since_from_last_sync
 from .extras import read_stats_cache, read_history_index
 
 
@@ -155,59 +156,24 @@ def setup(
     """
     click.echo("=== Claude Telemetry — Setup Wizard ===\n")
 
-    # --- Step 1: Check Node.js ---
-    if not shutil.which("npx"):
-        click.echo("ERROR: npx not found. Install Node.js 18+ first.")
-        click.echo("  Windows: winget install OpenJS.NodeJS")
-        click.echo("  macOS:   brew install node")
-        click.echo("  Linux:   https://nodejs.org/")
-        raise SystemExit(1)
+    # --- Step 1: bundled tools (Node.js comes with the package, ccusage is pinned) ---
+    from .tools import CCUSAGE_VERSION, ToolsError, ensure_tools, hidden_window, node_executable
 
-    node_ver = subprocess.run(
-        ["node", "--version"], capture_output=True, text=True
-    ).stdout.strip()
-    click.echo(f"  Node.js: {node_ver}")
-
-    # --- Step 2: Check/install ccusage ---
-    if not shutil.which("ccusage") and not shutil.which("npx"):
-        pass  # npx will handle it
-    ccusage_check = subprocess.run(
-        ["npx", "ccusage@latest", "--version"], capture_output=True, text=True, timeout=30,
-    )
-    if ccusage_check.returncode == 0:
-        click.echo(f"  ccusage: {ccusage_check.stdout.strip() or 'available via npx'}")
-    else:
-        click.echo("  ccusage: available via npx (will download on first use)")
-
-    # --- Step 3: Check/install ccost ---
+    node = node_executable()
+    node_ver = ""
+    if node:
+        try:
+            node_ver = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=30, **hidden_window()).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    click.echo(f"  Node.js: {node_ver or 'not found'}")
+    click.echo(f"  ccusage: installing {CCUSAGE_VERSION}...", nl=False)
     try:
-        from .collector import _find_ccost
-        ccost_path = _find_ccost()
-        ccost_ver = subprocess.run(
-            [ccost_path, "--version"], capture_output=True, text=True
-        ).stdout.strip()
-        ccost_installed = True
-        click.echo(f"  ccost:   {ccost_ver or 'installed'}")
-    except FileNotFoundError:
-        ccost_installed = False
-        ccost_path = None
-        if not non_interactive:
-            click.echo("  ccost:   not found")
-            if click.confirm("  Install ccost globally? (enables rate limit tracking)", default=True):
-                result = subprocess.run(
-                    ["npm", "install", "-g", "ccost"], capture_output=True, text=True
-                )
-                if result.returncode == 0:
-                    try:
-                        ccost_path = _find_ccost()
-                        ccost_installed = True
-                        click.echo("  ccost:   installed!")
-                    except FileNotFoundError:
-                        click.echo("  ccost:   install succeeded but not found in PATH")
-                else:
-                    click.echo(f"  ccost:   install failed ({result.stderr.strip()[:80]})")
-        else:
-            click.echo("  ccost:   not found (rate limit tracking disabled)")
+        ensure_tools()
+        click.echo(" ok")
+    except ToolsError as e:
+        click.echo(f" failed ({e})")
+        click.echo("  It will be retried on the next sync.")
 
     claude_dir = detect_claude_data_dir()
     click.echo(f"  Claude dir: {claude_dir} ({'exists' if claude_dir.exists() else 'NOT FOUND'})")
@@ -270,8 +236,9 @@ def setup(
             config["api_key"] = generate_api_key()
 
     config["claude_data_dir"] = str(claude_dir)
-    config["features"]["ccost_installed"] = ccost_installed
-    config["features"]["ccost_path"] = ccost_path if ccost_installed else None
+    # Rate limits now come from our own status line, not ccost.
+    config["features"].pop("ccost_installed", None)
+    config["features"].pop("ccost_path", None)
 
     save_config(config)
     click.echo(f"\nConfig saved to {CONFIG_FILE}")
@@ -306,9 +273,11 @@ def setup(
 
         # Statusline
         try:
-            _setup_statusline_internal()
-            configured.append("statusline")
-            click.echo("  Statusline configured")
+            if _setup_statusline_internal() == "kept":
+                click.echo("  Statusline: kept your current one (use 'setup-statusline --force' to switch)")
+            else:
+                configured.append("statusline")
+                click.echo("  Statusline configured")
         except Exception as e:
             click.echo(f"  Statusline failed: {e}")
 
@@ -388,7 +357,7 @@ def setup(
 def sync(verbose: bool, daily_only: bool, force: bool) -> None:
     """Collect data from ccusage and sync to Supabase."""
     from supabase import create_client
-    from .sync import sync_daily_usage, sync_sessions, sync_rate_limits, sync_stats_extra, sync_blocks
+    from .sync import sync_daily_usage, sync_effort_usage, sync_sessions, sync_rate_limits, sync_stats_extra, sync_blocks
 
     config = load_config()
     machine_id = config["machine_id"]
@@ -409,6 +378,9 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
         click.echo(f"\n  ERROR: Cannot register machine in Supabase: {e}", err=True)
         click.echo("  Check your supabase_url and supabase_service_key in config.", err=True)
         raise SystemExit(1)
+
+    from .updater import report_version
+    report_version(client, machine_id)
 
     # Daily usage
     click.echo("\n  Collecting daily usage...", nl=False)
@@ -449,20 +421,36 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
         for err in result.errors:
             click.echo(f"  ERROR: {err}", err=True)
 
-    # Rate limits (optional)
-    if config.get("features", {}).get("ccost_installed"):
-        click.echo("\n  Collecting rate limits...", nl=False)
-        rate_data = collect_rate_limits(ccost_path=config.get("features", {}).get("ccost_path"))
-        if rate_data:
-            click.echo(f" {len(rate_data)} records")
-            result = sync_rate_limits(rate_data, machine_id, client)
-            click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
-        else:
-            click.echo(" skipped (ccost unavailable)")
+    # Effort usage (read directly from transcripts — not exposed by ccusage)
+    click.echo("\n  Collecting effort usage...", nl=False)
+    claude_dir = Path(config.get("claude_data_dir", str(Path.home() / ".claude")))
+    last_effort = None if force else config.get("last_sync", {}).get("effort_usage")
+    effort = collect_effort_usage(claude_dir, since=since_from_last_sync(last_effort))
+    click.echo(f" {len(effort)} records")
+    if verbose:
+        for e in effort[:5]:
+            click.echo(f"    {e.date} | {e.project} | {e.model} | {e.effort} | {e.total_tokens} tokens")
+    if effort:
+        result = sync_effort_usage(effort, machine_id, client)
+        click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
+        if result.errors:
+            for err in result.errors:
+                click.echo(f"  ERROR: {err}", err=True)
+
+    # Plan limits (Claude's usage source, else the status line log)
+    click.echo("\n  Reading plan limits...", nl=False)
+    rate_data = collect_rate_limits(claude_dir, plan_usage=config.get("features", {}).get("plan_usage", True))
+    if rate_data:
+        rl = rate_data[0]
+        origin = "from Claude" if rl.source == "claude" else "from the status line"
+        click.echo(f" 5h {rl.window_5h_percent}% · week {rl.window_1w_percent}% ({origin})")
+        result = sync_rate_limits(rate_data, machine_id, client)
+        click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
+    else:
+        click.echo(" none (log in to Claude Code with `claude` and /login, or run 'cc-telemetry setup-statusline')")
 
     # Stats extra
     click.echo("\n  Reading stats cache...", nl=False)
-    claude_dir = Path(config.get("claude_data_dir", str(Path.home() / ".claude")))
     stats = read_stats_cache(claude_dir)
     if stats:
         click.echo(" found")
@@ -611,91 +599,110 @@ def uninstall(yes: bool) -> None:
     )
 
 
-def _setup_statusline_internal() -> None:
-    """Internal: configure statusline (no user output)."""
+def _load_claude_settings(settings_path: Path) -> dict:
+    """Read ~/.claude/settings.json, refusing to continue if it cannot be parsed.
+
+    Silently starting from {} here would wipe every other setting the user has.
+    """
+    if not settings_path.exists():
+        return {}
+    raw = settings_path.read_text(encoding="utf-8")
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise click.ClickException(
+            f"{settings_path} is not valid JSON ({e}). Fix it first - it was left untouched."
+        )
+    if not isinstance(data, dict):
+        raise click.ClickException(f"{settings_path} is not a JSON object - left untouched.")
+    return data
+
+
+def _write_claude_settings(settings_path: Path, settings: dict) -> None:
+    """Write settings.json atomically, keeping a .bak of the previous version."""
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings_path.exists():
+        settings_path.with_suffix(".json.bak").write_bytes(settings_path.read_bytes())
+    tmp = settings_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    tmp.replace(settings_path)
+
+
+def _setup_statusline_internal(force: bool = False) -> str:
+    """Internal: point Claude Code's statusLine at our recorder.
+
+    Returns "installed", "updated" (replaced our old .ps1/.sh script) or
+    "kept" (another tool's status line is there and force is False).
+    """
+    from .hooks_config import STATUSLINE_MODULE, build_module_command, is_our_statusline
+
     claude_dir = Path.home() / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
-    system = platform.system()
-
-    if system == "Windows":
-        script_path = claude_dir / "statusline.ps1"
-        script_path.write_text(textwrap.dedent("""\
-            $input = $Input | Out-String
-            $ts = [int](New-TimeSpan -Start (Get-Date '1970-01-01') -End (Get-Date).ToUniversalTime()).TotalSeconds
-            $line = '{{"ts":' + $ts + ',"data":' + $input.Trim() + '}}'
-            Add-Content -Path "$env:USERPROFILE\\.claude\\statusline.jsonl" -Value $line -Encoding UTF8
-        """))
-    else:
-        script_path = claude_dir / "statusline.sh"
-        script_path.write_text(textwrap.dedent("""\
-            #!/bin/bash
-            input=$(cat)
-            echo "{\\"ts\\":$(date +%s),\\"data\\":$input}" >> ~/.claude/statusline.jsonl
-        """))
-        script_path.chmod(0o755)
-
     settings_path = claude_dir / "settings.json"
-    settings: dict = {}
-    if settings_path.exists():
-        try:
-            settings = json.loads(settings_path.read_text())
-        except Exception:
-            pass
+    settings = _load_claude_settings(settings_path)
 
-    # statusLine is a top-level key (NOT inside hooks)
+    current = settings.get("statusLine")
+    current_cmd = current.get("command", "") if isinstance(current, dict) else ""
+    if current_cmd and not is_our_statusline(current_cmd) and not force:
+        return "kept"
+
+    # python.exe (not pythonw): the status line text is read from stdout.
     settings["statusLine"] = {
         "type": "command",
-        "command": str(script_path),
+        "command": build_module_command(sys.executable, STATUSLINE_MODULE),
         "padding": 0,
     }
-
     # Clean up legacy wrong location if present
     if "hooks" in settings and "StatusLine" in settings["hooks"]:
         del settings["hooks"]["StatusLine"]
         if not settings["hooks"]:
             del settings["hooks"]
 
-    settings_path.write_text(json.dumps(settings, indent=2))
+    _write_claude_settings(settings_path, settings)
+
+    for old in ("statusline.ps1", "statusline.sh"):
+        try:
+            (claude_dir / old).unlink()
+        except OSError:
+            pass
+    return "updated" if current_cmd else "installed"
 
 
 def _setup_hooks_internal() -> None:
-    """Internal: configure hooks (no user output)."""
+    """Internal: configure hooks (no user output).
+
+    Installs a direct Python command on SessionEnd + Stop (see hooks_config), keeps
+    hooks from other tools, and refuses to touch a settings.json it cannot parse.
+    """
+    from .hooks_config import build_hook_command, legacy_scripts, merge_hooks
+
     claude_dir = Path.home() / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
-    system = platform.system()
 
     python_path = sys.executable
-    if system == "Windows":
+    if platform.system() == "Windows":
         pythonw = Path(sys.executable).parent / "pythonw.exe"
         if pythonw.exists():
-            python_path = str(pythonw)
-
-    if system == "Windows":
-        script_path = claude_dir / "hook-session-sync.ps1"
-        script_path.write_text(textwrap.dedent(f"""\
-            Start-Process -FilePath "{python_path}" -ArgumentList "-m","claude_telemetry.hook_sync" -WindowStyle Hidden
-        """))
-    else:
-        script_path = claude_dir / "hook-session-sync.sh"
-        script_path.write_text(textwrap.dedent(f"""\
-            #!/bin/bash
-            nohup "{python_path}" -m claude_telemetry.hook_sync > /dev/null 2>&1 &
-            disown
-        """))
-        script_path.chmod(0o755)
+            python_path = str(pythonw)  # no console window flashes
 
     settings_path = claude_dir / "settings.json"
-    settings: dict = {}
-    if settings_path.exists():
+    settings = _load_claude_settings(settings_path)
+
+    try:
+        updated = merge_hooks(settings, build_hook_command(python_path))
+    except ValueError as e:
+        raise click.ClickException(f"{e} - left untouched.")
+
+    _write_claude_settings(settings_path, updated)
+
+    # Old wrapper scripts are no longer referenced.
+    for script in legacy_scripts(claude_dir):
         try:
-            settings = json.loads(settings_path.read_text())
-        except Exception:
+            script.unlink()
+        except OSError:
             pass
-    settings.setdefault("hooks", {})
-    hook_entry = {"hooks": [{"type": "command", "command": str(script_path)}]}
-    settings["hooks"]["SessionEnd"] = [hook_entry]
-    settings["hooks"]["Stop"] = [hook_entry]
-    settings_path.write_text(json.dumps(settings, indent=2))
 
 
 def _setup_mcp_internal() -> None:
@@ -719,10 +726,15 @@ def _setup_mcp_internal() -> None:
 
 
 @main.command("setup-statusline")
-def setup_statusline() -> None:
+@click.option("--force", is_flag=True, help="Replace a status line set by another tool")
+def setup_statusline(force: bool) -> None:
     """Configure Claude Code statusline for rate limit tracking."""
-    _setup_statusline_internal()
-    click.echo("Statusline configured! Rate limit tracking will start on next Claude Code session.")
+    result = _setup_statusline_internal(force=force)
+    if result == "kept":
+        click.echo("Another tool already sets your Claude Code status line; it was left as is.")
+        click.echo("Rate limits are only recorded through ours. To switch: cc-telemetry setup-statusline --force")
+        return
+    click.echo("Statusline configured! It shows model, 5h and weekly limits, and records them for the dashboard.")
 
 
 @main.command("setup-hooks")
@@ -746,28 +758,18 @@ def hook_status() -> None:
     claude_dir = Path.home() / ".claude"
     settings_path = claude_dir / "settings.json"
 
-    # Check if hooks are configured in settings.json
-    session_end_ok = False
-    stop_ok = False
+    from .hooks_config import hook_state
+
+    state: dict = {"SessionEnd": None, "Stop": None}
     if settings_path.exists():
         try:
-            settings = json.loads(settings_path.read_text())
-            hooks = settings.get("hooks", {})
-            for event_name, entries in [("SessionEnd", hooks.get("SessionEnd", [])), ("Stop", hooks.get("Stop", []))]:
-                for entry in entries:
-                    # Check nested hooks format
-                    inner = entry.get("hooks", [entry])
-                    for h in inner:
-                        if "hook-session-sync" in h.get("command", ""):
-                            if event_name == "SessionEnd":
-                                session_end_ok = True
-                            else:
-                                stop_ok = True
-        except Exception:
-            pass
+            state = hook_state(json.loads(settings_path.read_text(encoding="utf-8")))
+        except Exception as e:
+            click.echo(f"Could not read {settings_path}: {e}")
 
-    click.echo(f"SessionEnd hook:  {'YES' if session_end_ok else 'NO'}")
-    click.echo(f"Stop hook:        {'YES' if stop_ok else 'NO'}")
+    labels = {"current": "YES", "legacy": "YES (legacy script - run 'cc-telemetry setup-hooks' to upgrade)", None: "NO"}
+    click.echo(f"SessionEnd hook:  {labels[state['SessionEnd']]}")
+    click.echo(f"Stop hook:        {labels[state['Stop']]}")
 
     # Check lock file for last sync time
     lock_file = CONFIG_DIR / ".hook_lock"
@@ -789,7 +791,7 @@ def hook_status() -> None:
     # Show recent log entries
     log_file = CONFIG_DIR / "logs" / "hooks.log"
     if log_file.exists():
-        lines = log_file.read_text().strip().splitlines()
+        lines = log_file.read_text(encoding="utf-8", errors="replace").strip().splitlines()
         recent = lines[-5:] if len(lines) > 5 else lines
         click.echo(f"\nRecent log ({log_file}):")
         for line in recent:
@@ -834,22 +836,28 @@ def doctor() -> None:
             mark = click.style("FAIL", fg="red")
             click.echo(f"  {mark}  {label:<28s} {hint}")
 
-    # 1. ccusage (global install OR available via npx)
-    ccusage_ok = bool(shutil.which("ccusage")) or bool(shutil.which("npx"))
-    _check("ccusage", ccusage_ok,
-           "installed" if shutil.which("ccusage") else "available via npx",
-           "Install Node.js 18+ (npx required)")
+    # 1. Bundled tools
+    from .tools import CCUSAGE_VERSION, installed_version, node_executable
 
-    # 2. ccost
-    ccost_ok = False
-    try:
-        from .collector import _find_ccost
-        ccost_path = _find_ccost()
-        r = subprocess.run([ccost_path, "--version"], capture_output=True, text=True)
-        ccost_ok = r.returncode == 0
-        _check("ccost", ccost_ok, r.stdout.strip() or "installed", "Run: npm install -g ccost")
-    except FileNotFoundError:
-        _check("ccost", False, hint="Run: npm install -g ccost")
+    node = node_executable()
+    _check("Node.js", bool(node), "bundled" if node and "nodejs_wheel" in node else (node or ""),
+           "Run: pip install --force-reinstall cc-telemetry")
+    ccu = installed_version("ccusage")
+    _check("ccusage", ccu == CCUSAGE_VERSION, ccu or "",
+           f"Not installed yet (needs {CCUSAGE_VERSION}). Run: cc-telemetry sync")
+
+    # 2. Plan limits: Claude's usage source first, else the status line log
+    from .plan_usage import read_plan_usage
+    from .statusline import latest_rate_limits, log_path
+    current = read_plan_usage()
+    if current:
+        _check("Plan limits", True,
+               f"from Claude: 5h {current['window_5h_percent']}% · week {current['window_1w_percent']}%")
+    else:
+        rl = latest_rate_limits()
+        _check("Plan limits", bool(rl),
+               f"status line only, last seen {rl[0]['timestamp'][:16].replace('T', ' ')} UTC" if rl else "",
+               f"No Claude Code login and no data in {log_path()}. Run `claude`, then /login")
 
     # 3. Config
     config_ok = False
@@ -880,8 +888,9 @@ def doctor() -> None:
     statusline_ok = False
     if settings_path.exists():
         try:
-            s = json.loads(settings_path.read_text())
-            statusline_ok = "statusLine" in s
+            s = json.loads(settings_path.read_text(encoding="utf-8"))
+            from .hooks_config import is_our_statusline
+            statusline_ok = is_our_statusline(str((s.get("statusLine") or {}).get("command", "")))
         except Exception:
             pass
     _check("Statusline configured", statusline_ok,
@@ -889,15 +898,17 @@ def doctor() -> None:
 
     # 6. Hooks
     hooks_ok = False
+    hooks_legacy = False
     if settings_path.exists():
         try:
-            s = json.loads(settings_path.read_text())
-            hooks = s.get("hooks", {})
-            hooks_ok = "SessionEnd" in hooks and "Stop" in hooks
+            from .hooks_config import hook_state
+            st = hook_state(json.loads(settings_path.read_text(encoding="utf-8")))
+            hooks_ok = st["SessionEnd"] is not None and st["Stop"] is not None
+            hooks_legacy = "legacy" in st.values()
         except Exception:
             pass
     _check("Hooks configured", hooks_ok,
-           "SessionEnd + Stop" if hooks_ok else "",
+           ("SessionEnd + Stop" + (" (legacy script)" if hooks_legacy else "")) if hooks_ok else "",
            "Run: cc-telemetry setup-hooks")
 
     # 7. MCP server
@@ -1155,7 +1166,8 @@ def status() -> None:
     click.echo(f"Machine ID:  {config.get('machine_id', 'N/A')}")
     click.echo(f"Supabase:    {config.get('supabase_url', 'N/A')}")
     click.echo(f"Claude dir:  {config.get('claude_data_dir', 'N/A')}")
-    click.echo(f"ccost:       {'yes' if config.get('features', {}).get('ccost_installed') else 'no'}")
+    from .tools import installed_version
+    click.echo(f"ccusage:     {installed_version('ccusage') or 'not installed yet'}")
     click.echo()
 
     last_sync = config.get("last_sync", {})
