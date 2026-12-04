@@ -46,8 +46,8 @@ def _windows_short_path(path: str) -> str:
         return path
 
 
-def build_hook_command(python_path: str, system: str | None = None) -> str:
-    """Build a hook command that works in bash, cmd and PowerShell alike.
+def build_module_command(python_path: str, module: str, args: str = "", system: str | None = None) -> str:
+    """Build `python -m module args` so it works in bash, cmd and PowerShell alike.
 
     Forward slashes work in every Windows shell; an unquoted path avoids the
     PowerShell rule that a quoted string cannot be followed by arguments. If the
@@ -62,7 +62,20 @@ def build_hook_command(python_path: str, system: str | None = None) -> str:
         exe = exe.replace("\\", "/")
     if " " in exe:
         exe = f'"{exe}"'
-    return f"{exe} -m {HOOK_MODULE} --detach"
+    return f"{exe} -m {module}{(' ' + args) if args else ''}"
+
+
+def build_hook_command(python_path: str, system: str | None = None) -> str:
+    return build_module_command(python_path, HOOK_MODULE, "--detach", system)
+
+
+STATUSLINE_MODULE = "claude_telemetry.statusline"
+_OUR_STATUSLINE_MARKERS = (STATUSLINE_MODULE, "statusline.ps1", "statusline.sh")
+
+
+def is_our_statusline(command: str) -> bool:
+    """Our status line: the Python module, or the pre-0.4.0 .ps1/.sh scripts we wrote."""
+    return any(m in command for m in _OUR_STATUSLINE_MARKERS)
 
 
 def is_our_hook(command: str) -> bool:

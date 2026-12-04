@@ -28,6 +28,8 @@ dependencies = [
     "click>=8.1",
     "python-dateutil>=2.9",
     "mcp>=1.0",
+    # Node.js runtime for the bundled ccusage (no separate Node install needed)
+    "nodejs-wheel-binaries>=22",
 ]
 
 [project.urls]

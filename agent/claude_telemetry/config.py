@@ -26,9 +26,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "rate_limits": None,
         "stats_extra": None,
     },
-    "features": {
-        "ccost_installed": False,
-    },
+    "features": {},
 }
 
 
@@ -70,7 +68,10 @@ def save_config(config: dict[str, Any]) -> None:
 
 def update_last_sync(source: str, timestamp: str) -> None:
     config = load_config()
-    config["last_sync"][source] = timestamp
+    last = config.get("last_sync")
+    if not isinstance(last, dict):
+        last = config["last_sync"] = {}
+    last[source] = timestamp
     save_config(config)
 
 

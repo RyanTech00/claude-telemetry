@@ -114,36 +114,41 @@ class TestCollectSessionUsage:
 
 
 class TestCollectRateLimits:
-    @patch("claude_telemetry.collector._run_command")
-    def test_returns_none_when_not_installed(self, mock_run: MagicMock) -> None:
-        mock_run.side_effect = FileNotFoundError
+    def test_returns_none_without_statusline_log(self, tmp_path: Path) -> None:
+        assert collect_rate_limits(tmp_path) is None
 
-        result = collect_rate_limits()
-        assert result is None
+    def test_reads_latest_record(self, tmp_path: Path) -> None:
+        old = {"ts": 1775000000, "data": {"rate_limits": {"five_hour": {"used_percentage": 3}}}}
+        new = {"ts": 1775600000, "data": {
+            "rate_limits": {"five_hour": {"used_percentage": 15.5}, "seven_day": {"used_percentage": 8.2}},
+            "cost": {"total_cost_usd": 1.5, "total_duration_ms": 3600000},
+        }}
+        lines = [json.dumps(old), json.dumps(new)]
+        (tmp_path / "statusline.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    @patch("claude_telemetry.collector._run_command")
-    def test_returns_none_on_error(self, mock_run: MagicMock) -> None:
-        mock_run.side_effect = CollectorError("ccost failed")
-
-        result = collect_rate_limits()
-        assert result is None
-
-    @patch("claude_telemetry.collector._find_ccost", return_value="ccost")
-    @patch("claude_telemetry.collector._run_command")
-    def test_parses_rate_limit_data(self, mock_run: MagicMock, _mock_find: MagicMock) -> None:
-        mock_run.return_value = json.dumps([{
-            "timestamp": "2026-04-01T10:00:00Z",
-            "window_5h_percent": 15.5,
-            "window_1w_percent": 8.2,
-            "session_cost_usd": 1.50,
-            "session_duration_seconds": 3600,
-        }])
-
-        result = collect_rate_limits()
-        assert result is not None
-        assert len(result) == 1
+        result = collect_rate_limits(tmp_path)
+        assert result is not None and len(result) == 1
         assert result[0].window_5h_percent == 15.5
+        assert result[0].window_1w_percent == 8.2
+        assert result[0].session_cost_usd == 1.5
         assert result[0].session_duration_seconds == 3600
+        assert result[0].timestamp.startswith("2026-04-07")
+
+    def test_reads_legacy_raw_lines_and_skips_garbage(self, tmp_path: Path) -> None:
+        raw = {"rate_limits": {"five_hour": {"used_percentage": 8}, "seven_day": {"used_percentage": 49}}}
+        lines = ["﻿" + json.dumps(raw), "not json", '{"no": "limits"}']
+        (tmp_path / "statusline.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        result = collect_rate_limits(tmp_path)
+        assert result is not None
+        assert result[0].window_5h_percent == 8
+        assert result[0].window_1w_percent == 49
+
+    def test_ccusage_called_with_claude_subcommand(self) -> None:
+        with patch("claude_telemetry.collector._run_command", return_value='{"projects": {}}') as run:
+            collect_daily_usage(since="20260401")
+        cmd = run.call_args[0][0]
+        assert cmd[:3] == ["ccusage", "claude", "daily"]
+        assert "--instances" in cmd
 
 
 class TestHelpers:

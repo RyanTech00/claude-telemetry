@@ -81,3 +81,16 @@ class TestHookState:
         assert is_legacy_hook("hook-session-sync.ps1")
         assert not is_legacy_hook(CMD)
         assert not is_legacy_hook("something-else")
+
+
+class TestStatuslineCommand:
+    def test_build_module_command(self) -> None:
+        from claude_telemetry.hooks_config import build_module_command
+        cmd = build_module_command(r"C:\Python313\python.exe", "claude_telemetry.statusline", system="Windows")
+        assert cmd == "C:/Python313/python.exe -m claude_telemetry.statusline"
+
+    def test_is_our_statusline(self) -> None:
+        from claude_telemetry.hooks_config import is_our_statusline
+        assert is_our_statusline("C:/py/python.exe -m claude_telemetry.statusline")
+        assert is_our_statusline(r"C:\Users\me\.claude\statusline.ps1")
+        assert not is_our_statusline("npx ccusage statusline")

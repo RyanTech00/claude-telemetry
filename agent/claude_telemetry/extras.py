@@ -1,4 +1,4 @@
-"""Read extra data sources that ccusage/ccost don't cover."""
+"""Read extra data sources that ccusage does not cover."""
 
 from __future__ import annotations
 
