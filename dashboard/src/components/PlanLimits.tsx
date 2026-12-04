@@ -1,4 +1,5 @@
 import { ago, resetLabel, type PlanLimit, type RateLimitView } from "../lib/rateLimits";
+import { SubscriptionLine } from "./Subscription";
 
 const SEVERITY_BAR: Record<string, string> = {
   normal: "bg-sky-500",
@@ -37,7 +38,15 @@ function LimitRow({ limit }: { limit: PlanLimit }) {
 }
 
 /** The Claude app's "Plan usage limits", plus where this week's usage went. */
-export function PlanLimits({ view, showLink = false }: { view: RateLimitView; showLink?: boolean }) {
+export function PlanLimits({
+  view,
+  showLink = false,
+  showSubscription = true,
+}: {
+  view: RateLimitView;
+  showLink?: boolean;
+  showSubscription?: boolean;
+}) {
   const limits: PlanLimit[] = view.limits.length
     ? view.limits
     : ([
@@ -105,6 +114,8 @@ export function PlanLimits({ view, showLink = false }: { view: RateLimitView; sh
           Extra usage: {view.extraUsageEnabled ? "on (pay as you go past the limits)" : "off"}
         </p>
       )}
+
+      {showSubscription && view.subscription && <SubscriptionLine sub={view.subscription} />}
     </div>
   );
 }

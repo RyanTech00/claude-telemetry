@@ -4,6 +4,7 @@ import { fetchRateLimits } from "../lib/api";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { rateLimitView, resetLabel, weeklyPace, type RateLimitView } from "../lib/rateLimits";
 import { PlanLimits } from "../components/PlanLimits";
+import { SubscriptionCard } from "../components/Subscription";
 import { AXIS_TICK, ChartTooltip, GRID_STROKE } from "../components/charts/chartTheme";
 
 const RANGES = { "24h": 1, "3d": 3, "7d": 7, "30d": 30 } as const;
@@ -85,7 +86,7 @@ export function Limits() {
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
           {latest?.updatedAt ? (
-            <PlanLimits view={latest} />
+            <PlanLimits view={latest} showSubscription={false} />
           ) : (
             <div className="card p-5 text-xs text-slate-500">
               No readings yet. Log in to Claude Code once (<code>claude</code>, then <code>/login</code>) on a machine with the agent,
@@ -94,6 +95,8 @@ export function Limits() {
           )}
         </div>
 
+        <div className="space-y-4">
+        <SubscriptionCard sub={latest?.subscription ?? null} />
         <div className="card p-5">
           <h3 className="text-sm font-medium text-white">Weekly pace</h3>
           {pace && latest?.weeklyResetsAt ? (
@@ -116,6 +119,7 @@ export function Limits() {
           ) : (
             <p className="mt-3 text-xs text-slate-500">Needs a current weekly reading from Claude (with its reset time).</p>
           )}
+        </div>
         </div>
       </div>
 

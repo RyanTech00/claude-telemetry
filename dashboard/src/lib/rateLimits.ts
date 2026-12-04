@@ -6,6 +6,8 @@
 // A reading only describes its own window: once that window resets, it no longer
 // says anything about now.
 
+import { parseSubscription, type Subscription } from "./subscription";
+
 const FIVE_HOURS_MS = 5 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -38,12 +40,13 @@ export interface RateLimitView {
   limits: PlanLimit[];
   breakdown: UsageShare[];
   extraUsageEnabled: boolean | null;
+  subscription: Subscription | null;
 }
 
 const EMPTY: RateLimitView = {
   fiveHour: null, weekly: null, updatedAt: null, fromClaude: false,
   fiveHourResetsAt: null, weeklyResetsAt: null, weekStartedAt: null,
-  limits: [], breakdown: [], extraUsageEnabled: null,
+  limits: [], breakdown: [], extraUsageEnabled: null, subscription: null,
 };
 
 const num = (v: unknown) => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
@@ -115,6 +118,7 @@ export function rateLimitView(row: Record<string, unknown> | undefined, now = Da
     limits,
     breakdown: weekValid ? breakdown : [],
     extraUsageEnabled: details.extra_usage ? !!details.extra_usage.enabled : null,
+    subscription: parseSubscription(details),
   };
 }
 
