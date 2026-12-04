@@ -94,12 +94,11 @@ def _run_sync_cycle(config: dict[str, Any], interval_minutes: int | None = None)
         for err in r.errors:
             logger.warning("effort_usage error: %s", err)
 
-    # Rate limits (optional)
-    if config.get("features", {}).get("ccost_installed"):
-        rate_data = collect_rate_limits(ccost_path=config.get("features", {}).get("ccost_path"))
-        if rate_data:
-            r = sync_rate_limits(rate_data, machine_id, client)
-            results["rate_limits"] = r.records_upserted
+    # Rate limits (from the status line log)
+    rate_data = collect_rate_limits(claude_dir)
+    if rate_data:
+        r = sync_rate_limits(rate_data, machine_id, client)
+        results["rate_limits"] = r.records_upserted
 
     # Stats extra
     stats = read_stats_cache(claude_dir)
