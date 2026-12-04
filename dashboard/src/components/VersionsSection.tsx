@@ -160,7 +160,8 @@ export function VersionsSection() {
             {busy === "update" ? "Asking…" : "Update agents now"}
           </button>
         )}
-        {telegramConnected && info.latest && (
+        {/* Only when something is behind: the cron doesn't announce older releases either. */}
+        {telegramConnected && info.latest && (s.dashboard === "outdated" || s.agents === "outdated") && (
           <button
             onClick={() => run("preview")}
             disabled={busy !== null}
