@@ -2,9 +2,11 @@
 --
 -- 1. Data retention policy: keeps the Supabase free tier (500 MB) sustainable by
 --    compacting/pruning high-volume tables. Runs once a day from the cron worker.
--- 2. Fix ORDER BY in the summary functions (they never sorted — see below).
+-- 2. Fix ORDER BY in the summary functions (they never sorted — see below), and
+--    get_model_usage() so every model family shows up, not only Opus/Sonnet/Haiku.
 -- 3. Machine status: agents report their sync interval.
 -- 4. Hardening: RPC functions are only callable with the service key.
+-- 5. Telegram notifications: bot token + chat, set up from Settings.
 --
 -- Safe to re-run.
 
@@ -12,6 +14,10 @@
 -- 1. Machine sync interval (written by the daemon, read by the dashboard status)
 -- ---------------------------------------------------------------------------
 ALTER TABLE machines ADD COLUMN IF NOT EXISTS sync_interval_minutes INTEGER;
+
+-- Telegram: {bot_token, bot_username, chat_id, chat_name, enabled, link_code}.
+-- Written only by /api/telegram; /api/preferences never returns the token.
+ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS telegram JSONB;
 
 -- ---------------------------------------------------------------------------
 -- 2. ORDER BY fixes
@@ -86,6 +92,22 @@ BEGIN
     WHERE m.is_active = true
     GROUP BY m.id, m.name, m.last_sync_at, m.sync_interval_minutes
     ORDER BY 3 DESC, 2;
+END; $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+-- Per-model usage by day. get_usage_summary only has fixed opus/sonnet/haiku
+-- columns, so any other family (Fable, ...) was missing from the model charts.
+-- The dashboard groups these rows by family and by version itself.
+CREATE OR REPLACE FUNCTION get_model_usage(
+    p_start_date DATE, p_end_date DATE, p_machine_id UUID DEFAULT NULL
+) RETURNS TABLE(date DATE, model TEXT, total_cost NUMERIC, total_tokens BIGINT) AS $$
+BEGIN
+    RETURN QUERY SELECT d.date, d.model,
+        SUM(d.cost_usd)::NUMERIC, SUM(d.total_tokens)::BIGINT
+    FROM daily_usage d
+    WHERE d.date BETWEEN p_start_date AND p_end_date
+        AND (p_machine_id IS NULL OR d.machine_id = p_machine_id)
+    GROUP BY d.date, d.model
+    ORDER BY 1, 2;
 END; $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
 
 -- ---------------------------------------------------------------------------
@@ -246,6 +268,7 @@ BEGIN
         'get_weekly_rate_estimate(uuid)',
         'get_machine_summary(date, date)',
         'get_effort_breakdown(date, date, uuid)',
+        'get_model_usage(date, date, uuid)',
         'apply_retention(boolean)',
         'get_storage_stats()'
     ] LOOP

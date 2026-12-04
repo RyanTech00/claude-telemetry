@@ -24,10 +24,17 @@ interface NotifPrefs {
   types: { project_budget: boolean; rate_limit: boolean };
 }
 
+interface TelegramConfig {
+  bot_token?: string | null;
+  chat_id?: number | null;
+  enabled?: boolean;
+}
+
 interface UserRow {
   user_id: string;
   project_budgets: Record<string, number>;
   notifications: NotifPrefs;
+  telegram?: TelegramConfig | null;
 }
 
 interface Alert {
@@ -204,6 +211,36 @@ async function sendWebhook(url: string, alert: Alert): Promise<boolean> {
   }
 }
 
+function escapeHtml(s: string): string {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+async function sendTelegram(cfg: TelegramConfig, alert: Alert): Promise<boolean> {
+  if (!cfg.bot_token || cfg.chat_id == null) return false;
+  // **bold** (Discord markdown) -> <b>bold</b>
+  const desc = escapeHtml(alert.description).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
+  const fields = alert.fields.map((f) => `${escapeHtml(f.name)}: <b>${escapeHtml(f.value)}</b>`).join("\n");
+  const text = `<b>${escapeHtml(alert.title)}</b>\n${desc}\n\n${fields}`;
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${cfg.bot_token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: cfg.chat_id, text, parse_mode: "HTML", disable_web_page_preview: true }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function loadUsers(env: Env): Promise<UserRow[]> {
+  // The telegram column comes with migration 007; fall back without it.
+  const withTelegram = await supabaseGet(env, "user_preferences?select=user_id,project_budgets,notifications,telegram");
+  if (Array.isArray(withTelegram)) return withTelegram as UserRow[];
+  const without = await supabaseGet(env, "user_preferences?select=user_id,project_budgets,notifications");
+  return Array.isArray(without) ? (without as UserRow[]) : [];
+}
+
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   // Auth
   if (context.env.CRON_SECRET) {
@@ -215,30 +252,34 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
   }
 
-  const users = await supabaseGet(
-    context.env,
-    "user_preferences?select=user_id,project_budgets,notifications",
-  ) as UserRow[];
+  const users = await loadUsers(context.env);
 
   let totalSent = 0;
 
   for (const user of users) {
     const notif = user.notifications;
-    if (!notif?.webhook_enabled || !notif.webhook_url) continue;
+    const webhookOn = !!notif?.webhook_enabled && !!notif.webhook_url;
+    const tg = user.telegram;
+    const telegramOn = !!tg?.enabled && !!tg.bot_token && tg.chat_id != null;
+    if (!webhookOn && !telegramOn) continue;
 
     const alerts = await checkAlerts(context.env, user);
 
     for (const alert of alerts) {
       if (await alreadySentToday(context.env, user.user_id, alert.type)) continue;
 
-      const sent = await sendWebhook(notif.webhook_url, alert);
-      if (sent) {
+      const channels: Array<[string, () => Promise<boolean>]> = [];
+      if (webhookOn) channels.push(["webhook", () => sendWebhook(notif.webhook_url as string, alert)]);
+      if (telegramOn && tg) channels.push(["telegram", () => sendTelegram(tg, alert)]);
+
+      for (const [channel, send] of channels) {
+        if (!(await send())) continue;
         await supabaseInsert(context.env, "notification_history", {
           user_id: user.user_id,
           type: alert.type,
           title: alert.title,
           body: alert.description,
-          channel: "webhook",
+          channel,
         });
         totalSent++;
       }
