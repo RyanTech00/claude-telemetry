@@ -157,13 +157,13 @@ def setup(
     click.echo("=== Claude Telemetry — Setup Wizard ===\n")
 
     # --- Step 1: bundled tools (Node.js comes with the package, ccusage is pinned) ---
-    from .tools import CCUSAGE_VERSION, ToolsError, ensure_tools, node_executable
+    from .tools import CCUSAGE_VERSION, ToolsError, ensure_tools, hidden_window, node_executable
 
     node = node_executable()
     node_ver = ""
     if node:
         try:
-            node_ver = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=30).stdout.strip()
+            node_ver = subprocess.run([node, "--version"], capture_output=True, text=True, timeout=30, **hidden_window()).stdout.strip()
         except (OSError, subprocess.TimeoutExpired):
             pass
     click.echo(f"  Node.js: {node_ver or 'not found'}")

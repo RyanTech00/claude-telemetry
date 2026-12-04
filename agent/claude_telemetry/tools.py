@@ -27,6 +27,19 @@ _LOCK = TOOLS_DIR / ".install.lock"
 _LOCK_STALE_S = 600
 
 
+def hidden_window() -> dict[str, int]:
+    """subprocess kwargs that keep a console program from opening a window.
+
+    The daemon and the hook run under pythonw.exe, which has no console. On
+    Windows, a console program started from such a process (node.exe here)
+    gets a new console window of its own: a terminal that flashes open and
+    closed on every sync. CREATE_NO_WINDOW stops that.
+    """
+    if os.name == "nt":
+        return {"creationflags": subprocess.CREATE_NO_WINDOW}
+    return {}
+
+
 class ToolsError(Exception):
     pass
 
@@ -114,7 +127,7 @@ def ensure_tools(timeout: int = 300) -> dict[str, str]:
         env["PATH"] = str(Path(node).parent) + os.pathsep + env.get("PATH", "")
         result = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, env=env, cwd=str(TOOLS_DIR),
+            timeout=timeout, env=env, cwd=str(TOOLS_DIR), **hidden_window(),
         )
         if result.returncode != 0:
             raise ToolsError(f"Could not install ccusage {CCUSAGE_VERSION}: {result.stderr.strip()[:300]}")
