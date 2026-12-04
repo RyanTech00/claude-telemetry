@@ -104,6 +104,7 @@ export function TelegramSetup() {
             <p className="truncate text-[11px] text-slate-500">
               Alerts go to {status.chat_name ?? "you"} via @{status.bot_username}
             </p>
+            <p className="text-[11px] text-slate-500">You can also sign in with a code from this bot.</p>
           </div>
           <label className="ml-auto flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
             <input
