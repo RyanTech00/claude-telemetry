@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { fetchRateLimits } from "../lib/api";
+import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { useMachineFilter } from "../hooks/useMachineFilter";
-import { rateLimitView, resetLabel, weeklyPace, type RateLimitView } from "../lib/rateLimits";
+import { resetLabel, weeklyPace } from "../lib/rateLimits";
 import { PlanLimits } from "../components/PlanLimits";
 import { SubscriptionCard } from "../components/Subscription";
 import { AXIS_TICK, ChartTooltip, GRID_STROKE } from "../components/charts/chartTheme";
@@ -22,9 +23,13 @@ export function Limits() {
   const [range, setRange] = useState<Range>("7d");
   const [rows, setRows] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(true);
+  const shownRow = useRef("");
+  // After a quiet refresh the chart redraws without its intro animation.
+  const [quiet, setQuiet] = useState(false);
 
   useEffect(() => {
     setLoading(true);
+    shownRow.current = "";
     const since = new Date(Date.now() - RANGES[range] * 86_400_000).toISOString();
     fetchRateLimits(machineId, "5000", since)
       .then((d) => setRows(d as Array<Record<string, unknown>>))
@@ -32,16 +37,29 @@ export function Limits() {
       .finally(() => setLoading(false));
   }, [machineId, range]);
 
-  // The newest reading, even if it is older than the chart's range.
-  const [latest, setLatest] = useState<RateLimitView | null>(null);
+  // The newest reading, even if it is older than the chart's range, refreshed in place.
+  const { view: latest, key: latestKey } = useLatestRateLimit(machineId);
+
+  // A new reading arrived while the page is open: add it to the chart quietly
+  // (no spinner, the rest of the page stays as it is). Only new rows matter here;
+  // a reading that was just confirmed again doesn't change the chart.
+  const latestRow = latestKey.split("|").slice(0, 2).join("|");
   useEffect(() => {
-    fetchRateLimits(machineId, "1")
+    if (!latestRow || loading) return;
+    if (!shownRow.current) {
+      shownRow.current = latestRow;
+      return;
+    }
+    if (shownRow.current === latestRow) return;
+    shownRow.current = latestRow;
+    const since = new Date(Date.now() - RANGES[range] * 86_400_000).toISOString();
+    fetchRateLimits(machineId, "5000", since)
       .then((d) => {
-        const arr = d as Array<Record<string, unknown>>;
-        setLatest(arr.length ? rateLimitView(arr[0]) : null);
+        setQuiet(true);
+        setRows(d as Array<Record<string, unknown>>);
       })
-      .catch(() => setLatest(null));
-  }, [machineId]);
+      .catch(() => {}); // keep the chart as it is
+  }, [latestRow, loading, machineId, range]);
 
   const points: Point[] = useMemo(
     () =>
@@ -137,8 +155,8 @@ export function Limits() {
               <ReferenceLine y={100} stroke="rgb(244 63 94 / 0.5)" strokeDasharray="4 4" />
               <Tooltip content={<ChartTooltip format={(v) => `${v.toFixed(1)}%`} />} />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Line type="stepAfter" dataKey="session" name="Session (5h)" stroke="#38bdf8" strokeWidth={2} dot={false} connectNulls />
-              <Line type="monotone" dataKey="weekly" name="Weekly · all models" stroke="#f59e0b" strokeWidth={2} dot={false} connectNulls />
+              <Line type="stepAfter" dataKey="session" isAnimationActive={!quiet} name="Session (5h)" stroke="#38bdf8" strokeWidth={2} dot={false} connectNulls />
+              <Line type="monotone" dataKey="weekly" isAnimationActive={!quiet} name="Weekly · all models" stroke="#f59e0b" strokeWidth={2} dot={false} connectNulls />
             </LineChart>
           </ResponsiveContainer>
         ) : (

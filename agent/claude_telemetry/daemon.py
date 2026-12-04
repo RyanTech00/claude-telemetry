@@ -154,6 +154,10 @@ def run_daemon(interval_minutes: int = 15, verbose: bool = False) -> None:
     consecutive_failures = 0
     max_backoff = 3600  # 1 hour max
 
+    from .limits_watch import LimitsWatcher
+
+    watcher = LimitsWatcher()
+
     while not shutdown_requested:
         try:
             # Reload config each cycle (picks up changes)
@@ -180,13 +184,13 @@ def run_daemon(interval_minutes: int = 15, verbose: bool = False) -> None:
                 "Sync failed (attempt %d): %s. Retrying in %ds",
                 consecutive_failures, e, backoff,
             )
-            _wait(backoff, lambda: shutdown_requested, interval_minutes, verbose)
+            _wait(backoff, lambda: shutdown_requested, interval_minutes, verbose, watcher)
             continue
 
         # Sleep until next cycle
         sleep_seconds = interval_minutes * 60
         logger.debug("Next sync in %dm", interval_minutes)
-        _wait(sleep_seconds, lambda: shutdown_requested, interval_minutes, verbose)
+        _wait(sleep_seconds, lambda: shutdown_requested, interval_minutes, verbose, watcher)
 
     logger.info("Daemon stopped.")
 
@@ -194,8 +198,9 @@ def run_daemon(interval_minutes: int = 15, verbose: bool = False) -> None:
 UPDATE_CHECK_EVERY_S = 60
 
 
-def _wait(seconds: float, should_stop: Any, interval_minutes: int, verbose: bool) -> None:
-    """Sleep until the next sync, looking for update requests once a minute."""
+def _wait(seconds: float, should_stop: Any, interval_minutes: int, verbose: bool, watcher: Any = None) -> None:
+    """Sleep until the next sync. Once a minute: look for update requests, and let
+    the limits watcher check whether the plan limits moved (see limits_watch.py)."""
     from .updater import check_and_update, restart_daemon
 
     end = time.monotonic() + seconds
@@ -204,6 +209,8 @@ def _wait(seconds: float, should_stop: Any, interval_minutes: int, verbose: bool
             logger.info("Restarting on the new version...")
             restart_daemon(interval_minutes, verbose)
             return
+        if watcher is not None:
+            watcher.tick(load_config())
         left = end - time.monotonic()
         if left <= 0:
             return

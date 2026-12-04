@@ -5,8 +5,8 @@ import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyInsights } from "../components/illustrations/EmptyInsights";
-import { rateLimitView, type RateLimitView } from "../lib/rateLimits";
-import { fetchRateLimits, fetchTrends, fetchComparePeriods, type TrendsData, type ComparePeriodsData } from "../lib/api";
+import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
+import { fetchTrends, fetchComparePeriods, type TrendsData, type ComparePeriodsData } from "../lib/api";
 import { daysAgo, today, formatTokens } from "../lib/dateUtils";
 import { calculateUsagePace } from "../lib/burnRate";
 import {
@@ -296,19 +296,10 @@ export function Insights() {
   const { prefs } = usePreferences();
   const { machineId } = useMachineFilter();
 
-  const [rateLimits, setRateLimits] = useState<RateLimitView | null>(null);
+  const { view: rateLimits } = useLatestRateLimit(machineId);
   const [trends, setTrends] = useState<TrendsData | null>(null);
   const [comparison, setComparison] = useState<ComparePeriodsData | null>(null);
   const [trendDays, setTrendDays] = useState(30);
-
-  useEffect(() => {
-    fetchRateLimits(machineId, "1")
-      .then((data) => {
-        const arr = data as Array<Record<string, unknown>>;
-        setRateLimits(arr.length > 0 ? rateLimitView(arr[0]) : null);
-      })
-      .catch((e) => { console.warn("Rate limits unavailable:", e.message); });
-  }, [machineId]);
 
   useEffect(() => {
     fetchTrends(trendDays, machineId)

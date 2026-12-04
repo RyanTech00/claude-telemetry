@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from "react";
-import { fetchBlocks, fetchRateLimits, type BlockRow } from "../lib/api";
-import { rateLimitView, resetLabel } from "../lib/rateLimits";
+import { fetchBlocks, type BlockRow } from "../lib/api";
+import { resetLabel } from "../lib/rateLimits";
+import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { ModelBadge } from "../components/ModelBadge";
 import { formatTokens, daysAgo, today } from "../lib/dateUtils";
@@ -34,16 +35,11 @@ export function Blocks() {
   const [range, setRange] = useState("7d");
   // Claude's own reset time for the 5-hour session, when the agent has it. ccusage
   // starts blocks on the hour, so its end can be off by up to an hour.
-  const [sessionResetsAt, setSessionResetsAt] = useState<Date | null>(null);
-  useEffect(() => {
-    fetchRateLimits(machineId, "1")
-      .then((d) => {
-        const v = rateLimitView((d as Array<Record<string, unknown>>)[0]);
-        const r = v.fromClaude ? v.fiveHourResetsAt : null;
-        setSessionResetsAt(r && r.getTime() > Date.now() ? r : null);
-      })
-      .catch(() => setSessionResetsAt(null));
-  }, [machineId]);
+  const { view: limitsView } = useLatestRateLimit(machineId);
+  const sessionResetsAt = useMemo(() => {
+    const r = limitsView?.fromClaude ? limitsView.fiveHourResetsAt : null;
+    return r && r.getTime() > Date.now() ? r : null;
+  }, [limitsView]);
   const dateRange = useMemo(() => rangeToDate(range), [range]);
 
   const machineNameMap = useMemo(() => {

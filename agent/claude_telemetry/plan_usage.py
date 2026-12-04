@@ -24,10 +24,17 @@ expired (Claude Code is not running then, and will simply pick up the new one
 from the file). Renewal follows Claude Code exactly: same token URL and client
 id, the file is re-read under a lock right before writing, only the token
 fields change, and the write is atomic.
+
+Several processes read the limits (the daemon's watcher, hooks, `sync`). They
+take turns under a lock, and a reading less than SHARE_S old is shared instead
+of asking Anthropic again. The last reading is kept in plan_usage_last.json
+(limits and plan only, never the token) so the watcher can tell whether
+anything changed.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -37,7 +44,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +68,13 @@ EXPIRY_GRACE_MS = 60_000
 
 _LOCK = CONFIG_DIR / ".oauth_refresh.lock"
 _SUBSCRIPTION_CACHE = CONFIG_DIR / "subscription.json"
+_READ_LOCK = CONFIG_DIR / ".plan_usage_read.lock"
+_LAST_READING = CONFIG_DIR / "plan_usage_last.json"
+SHARE_S = 30  # a reading this fresh is shared with the next caller
+
+# HTTP status of the last usage request (None: not asked, or no answer). The
+# watcher backs off when Anthropic answers 429.
+last_status: int | None = None
 
 
 class PlanUsageError(Exception):
@@ -142,19 +156,27 @@ def fetch_usage(access_token: str) -> tuple[int, Any]:
     return _get(USAGE_URL, access_token)
 
 
-def _acquire_lock(stale_s: int = 120) -> bool:
-    _LOCK.parent.mkdir(parents=True, exist_ok=True)
+def _acquire_lock(stale_s: int = 120, path: Path | None = None) -> bool:
+    lock = path or _LOCK
+    lock.parent.mkdir(parents=True, exist_ok=True)
     try:
-        if _LOCK.exists() and time.time() - _LOCK.stat().st_mtime > stale_s:
-            _LOCK.unlink()
+        if lock.exists() and time.time() - lock.stat().st_mtime > stale_s:
+            lock.unlink()
     except OSError:
         pass
     try:
-        fd = os.open(str(_LOCK), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         os.close(fd)
         return True
     except FileExistsError:
         return False
+
+
+def _release_lock(path: Path) -> None:
+    try:
+        path.unlink()
+    except OSError:
+        pass
 
 
 def refresh_login() -> dict[str, Any] | None:
@@ -402,8 +424,100 @@ def read_subscription(access_token: str, now: datetime | None = None) -> dict[st
         return cached
 
 
-def read_plan_usage() -> dict[str, Any] | None:
-    """Current plan usage, or None (no login, offline, API changed...). Never raises."""
+def _minute(v: Any) -> str | None:
+    """An ISO time to the nearest minute: reset times come back a few ms apart."""
+    if not isinstance(v, str):
+        return None
+    try:
+        t = datetime.fromisoformat(v.replace("Z", "+00:00"))
+    except ValueError:
+        return v
+    t = t.replace(second=0, microsecond=0) + (timedelta(minutes=1) if t.second >= 30 else timedelta())
+    return t.isoformat()
+
+
+def reading_signature(reading: dict[str, Any]) -> str:
+    """What the dashboard shows of a reading, as a short hash: equal means nothing changed."""
+    def pct(v: Any) -> float | None:
+        n = _num(v)
+        return None if n is None else round(n, 1)
+
+    d = reading.get("details") or {}
+    sub = d.get("subscription") or {}
+    key = {
+        "5h": pct(reading.get("window_5h_percent")),
+        "1w": pct(reading.get("window_1w_percent")),
+        "5h_reset": _minute(reading.get("five_hour_resets_at")),
+        "1w_reset": _minute(reading.get("seven_day_resets_at")),
+        "limits": sorted(
+            [[str(x.get("kind")), str(x.get("model")), str(x.get("surface")), pct(x.get("percent")),
+              _minute(x.get("resets_at")), x.get("is_active"), x.get("severity")]
+             for x in d.get("limits") or [] if isinstance(x, dict)],
+            key=json.dumps,
+        ),
+        "breakdown": [[r.get("key"), pct(r.get("percent")), pct(r.get("percent_of_limit"))]
+                      for r in ((d.get("breakdown") or {}).get("rows") or []) if isinstance(r, dict)],
+        "extra": (d.get("extra_usage") or {}).get("enabled"),
+        "plan": [sub.get("plan"), sub.get("status"), sub.get("billing_issue"), sub.get("paused")],
+    }
+    return hashlib.sha256(json.dumps(key, sort_keys=True).encode("utf-8")).hexdigest()[:16]
+
+
+def last_reading() -> dict[str, Any] | None:
+    """The last reading any process took: {at, result, signature, stored_timestamp}."""
+    try:
+        r = json.loads(_LAST_READING.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(r, dict) or not isinstance(r.get("result"), dict) or not isinstance(r.get("at"), (int, float)):
+        return None
+    return r
+
+
+def remember(result: dict[str, Any], stored_timestamp: str | None = None, at: float | None = None) -> None:
+    """Keep a reading for the next caller. stored_timestamp: the rate_limits row holding these values."""
+    try:
+        _LAST_READING.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _LAST_READING.with_name(_LAST_READING.name + ".tmp")
+        tmp.write_text(json.dumps({
+            "at": time.time() if at is None else at,
+            "result": result,
+            "signature": reading_signature(result),
+            "stored_timestamp": stored_timestamp or result.get("timestamp"),
+        }), encoding="utf-8")
+        os.replace(tmp, _LAST_READING)
+    except OSError:
+        pass
+
+
+def read_plan_usage(max_age_s: float = SHARE_S) -> dict[str, Any] | None:
+    """Current plan usage, or None (no login, offline, API changed...). Never raises.
+
+    One process asks at a time; a reading younger than max_age_s is reused."""
+    global last_status
+    deadline = time.time() + TIMEOUT + 10
+    locked = _acquire_lock(stale_s=TIMEOUT * 3, path=_READ_LOCK)
+    while not locked and time.time() < deadline:
+        time.sleep(0.5)  # another process is asking right now: wait for its answer
+        locked = _acquire_lock(stale_s=TIMEOUT * 3, path=_READ_LOCK)
+    try:
+        prev = last_reading()
+        if prev and 0 <= time.time() - prev["at"] < max_age_s:
+            return prev["result"]
+        last_status = None
+        result = _read_now()
+        if result is not None:
+            # Same values as before: the row that already holds them stays the one to mark as checked.
+            same = prev and prev.get("signature") == reading_signature(result) and prev.get("stored_timestamp")
+            remember(result, stored_timestamp=prev["stored_timestamp"] if same else None)
+        return result
+    finally:
+        if locked:
+            _release_lock(_READ_LOCK)
+
+
+def _read_now() -> dict[str, Any] | None:
+    global last_status
     try:
         oauth, where = load_login()
         if oauth is None:
@@ -416,12 +530,14 @@ def read_plan_usage() -> dict[str, Any] | None:
                 return None
         token = oauth["accessToken"]
         status, data = fetch_usage(token)
+        last_status = status
         if status == 401 and where == "file":
             # Expiry time may be off; renew only if it really has expired.
             renewed = refresh_login()
             if renewed and renewed.get("accessToken") != token:
                 token = renewed["accessToken"]
                 status, data = fetch_usage(token)
+                last_status = status
         if status != 200:
             log.info("Plan usage: Anthropic answered HTTP %s", status)
             return None

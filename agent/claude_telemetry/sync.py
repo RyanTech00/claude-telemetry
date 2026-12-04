@@ -208,8 +208,9 @@ def sync_rate_limits(
     records: list[RateLimit],
     machine_id: str,
     client: Client,
+    log: bool = True,
 ) -> SyncResult:
-    """Batch upsert rate limit records to Supabase."""
+    """Batch upsert rate limit records to Supabase. log=False: no sync_log row (the limits watcher)."""
     start = time.monotonic()
     errors: list[str] = []
     upserted = 0
@@ -245,7 +246,8 @@ def sync_rate_limits(
     if not errors:
         update_last_sync("rate_limits", _now_iso())
 
-    _log_sync(client, machine_id, "rate_limits", upserted, errors, elapsed)
+    if log:
+        _log_sync(client, machine_id, "rate_limits", upserted, errors, elapsed)
 
     return SyncResult(
         source="rate_limits",

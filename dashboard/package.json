@@ -8,7 +8,7 @@
     "migrations": "node scripts/bundle-migrations.mjs",
     "build": "node scripts/bundle-migrations.mjs && tsc -b && tsc --noEmit -p functions && vite build",
     "preview": "vite preview",
-    "test": "node scripts/bundle-migrations.mjs && node tests/subscription.test.mjs && node tests/releases.test.mjs && node tests/db-migrations.test.mjs"
+    "test": "node scripts/bundle-migrations.mjs && node tests/subscription.test.mjs && node tests/releases.test.mjs && node tests/live-limits.test.mjs && node tests/db-migrations.test.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",

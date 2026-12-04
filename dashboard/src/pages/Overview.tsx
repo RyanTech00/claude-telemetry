@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo } from "react";
 import { MetricCard } from "../components/cards/MetricCard";
 import { MachineCard } from "../components/cards/MachineCard";
 import { DailyCostChart } from "../components/charts/DailyCostChart";
@@ -10,8 +10,7 @@ import { DateRangePicker } from "../components/filters/DateRangePicker";
 import { useUsageData } from "../hooks/useUsageData";
 import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
-import { fetchRateLimits } from "../lib/api";
-import { rateLimitView, type RateLimitView } from "../lib/rateLimits";
+import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { PlanLimits } from "../components/PlanLimits";
 import { rangeToDate, formatTokens } from "../lib/dateUtils";
 import { useModelUsage } from "../hooks/useModelUsage";
@@ -25,16 +24,8 @@ export function Overview() {
   const { prefs } = usePreferences();
   const { machineId } = useMachineFilter();
 
-  const [rateLimits, setRateLimits] = useState<RateLimitView | null>(null);
-
-  useEffect(() => {
-    fetchRateLimits(machineId, "1")
-      .then((data) => {
-        const arr = data as Array<Record<string, unknown>>;
-        setRateLimits(arr.length > 0 ? rateLimitView(arr[0]) : null);
-      })
-      .catch((e) => { console.warn("Rate limits unavailable:", e.message); });
-  }, [machineId]);
+  // Refreshed in place while the page is open.
+  const { view: rateLimits } = useLatestRateLimit(machineId);
 
   const totalCost = summary.reduce((s, r) => s + r.total_cost, 0);
   const totalTokens = summary.reduce((s, r) => s + r.total_tokens, 0);

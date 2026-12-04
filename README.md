@@ -34,7 +34,7 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - Dark-mode dashboard with interactive charts (Recharts)
 - **5-hour block tracking** with active block card, burn rate, and multi-PC timeline
 - **Plan vs API cost comparison** (Pro/Max 5x/Max 20x/Custom)
-- **Rate limit progress bars** (5-hour + weekly windows)
+- **Plan limits from Claude** (5-hour session, weekly, per model), kept up to date every few minutes and refreshed in place on open pages
 - **Usage pace calculator** with trend detection
 - **Project budget tracker** with alerts at 90%/100%
 - **Weekly usage reports** with daily/weekly toggle
