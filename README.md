@@ -71,6 +71,9 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
    5. [`supabase/migrations/005_notifications.sql`](supabase/migrations/005_notifications.sql)
    6. [`supabase/migrations/006_effort_usage.sql`](supabase/migrations/006_effort_usage.sql)
    7. [`supabase/migrations/007_retention_and_fixes.sql`](supabase/migrations/007_retention_and_fixes.sql)
+   8. [`supabase/migrations/008_plan_usage.sql`](supabase/migrations/008_plan_usage.sql)
+
+   Or skip this step: once the dashboard is up and you've signed in, *Settings → Database* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
    - **Site URL:** `https://your-app.pages.dev`
    - **Redirect URLs:** add same URL
@@ -252,7 +255,7 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.4.0** — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: apply migrations `006` and `007`, then run `cc-telemetry setup-hooks` once on each machine.
+Latest: **v0.4.0** — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`008` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
 
 ## License
 
