@@ -35,6 +35,7 @@ export function TelegramSetup() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
+  const [copied, setCopied] = useState(false);
   const pollStart = useRef<number>(0);
 
   useEffect(() => {
@@ -90,6 +91,11 @@ export function TelegramSetup() {
     );
   }
   if (!status) return <p className="text-xs text-slate-500">Loading Telegram…</p>;
+
+  // The t.me page's Start button only opens the desktop app; the same
+  // "/start <code>" message typed from a phone links the chat too.
+  const startCode = status.link ? new URL(status.link).searchParams.get("start") : null;
+  const startCommand = startCode ? `/start ${startCode}` : null;
 
   // Connected
   if (status.connected) {
@@ -213,6 +219,28 @@ export function TelegramSetup() {
             <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
             {opened ? "Waiting for you to press Start…" : "Then press Start. This page notices it by itself."}
           </p>
+          {startCommand && (
+            <div className="mt-2 rounded-lg border border-white/[0.06] bg-white/[0.02] p-2.5">
+              <p className="text-[11px] text-slate-400">
+                Telegram isn't installed on this computer? On your phone, open @{status.bot_username} and send:
+              </p>
+              <div className="mt-1.5 flex items-center gap-2">
+                <code className="flex-1 truncate rounded bg-black/20 px-2 py-1 font-mono text-xs text-slate-200">{startCommand}</code>
+                <button
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(startCommand).then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 2000);
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] px-2 py-1 text-[11px] text-slate-300 hover:bg-white/[0.04]"
+                >
+                  {copied ? <IconCheck size={12} /> : null}
+                  {copied ? "Copied" : "Copy"}
+                </button>
+              </div>
+            </div>
+          )}
           <button onClick={() => run("disconnect")} className="mt-1 text-[11px] text-slate-500 underline hover:text-slate-300">
             Use a different bot
           </button>

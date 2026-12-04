@@ -5,6 +5,7 @@ import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyInsights } from "../components/illustrations/EmptyInsights";
+import { rateLimitView, type RateLimitView } from "../lib/rateLimits";
 import { fetchRateLimits, fetchTrends, fetchComparePeriods, type TrendsData, type ComparePeriodsData } from "../lib/api";
 import { daysAgo, today, formatTokens } from "../lib/dateUtils";
 import { calculateUsagePace } from "../lib/burnRate";
@@ -295,7 +296,7 @@ export function Insights() {
   const { prefs } = usePreferences();
   const { machineId } = useMachineFilter();
 
-  const [rateLimits, setRateLimits] = useState<{ window_5h_percent?: number; window_1w_percent?: number } | null>(null);
+  const [rateLimits, setRateLimits] = useState<RateLimitView | null>(null);
   const [trends, setTrends] = useState<TrendsData | null>(null);
   const [comparison, setComparison] = useState<ComparePeriodsData | null>(null);
   const [trendDays, setTrendDays] = useState(30);
@@ -304,12 +305,7 @@ export function Insights() {
     fetchRateLimits(machineId, "1")
       .then((data) => {
         const arr = data as Array<Record<string, unknown>>;
-        if (arr.length > 0) {
-          setRateLimits({
-            window_5h_percent: arr[0].window_5h_percent as number | undefined,
-            window_1w_percent: arr[0].window_1w_percent as number | undefined,
-          });
-        }
+        setRateLimits(arr.length > 0 ? rateLimitView(arr[0]) : null);
       })
       .catch((e) => { console.warn("Rate limits unavailable:", e.message); });
   }, [machineId]);
@@ -347,11 +343,11 @@ export function Insights() {
   }
 
   if (rateLimits) {
-    if (rateLimits.window_5h_percent != null && rateLimits.window_5h_percent > 70) {
-      insights.push({ icon: "\u26A0\uFE0F", title: "5-Hour Limit Warning", text: `5-hour rate limit at ${rateLimits.window_5h_percent.toFixed(0)}%. Consider switching to Sonnet for routine tasks.`, color: rateLimits.window_5h_percent > 90 ? "rose" : "amber" });
+    if (rateLimits.fiveHour != null && rateLimits.fiveHour > 70) {
+      insights.push({ icon: "\u26A0\uFE0F", title: "5-Hour Limit Warning", text: `5-hour rate limit at ${rateLimits.fiveHour.toFixed(0)}%. Consider switching to Sonnet for routine tasks.`, color: rateLimits.fiveHour > 90 ? "rose" : "amber" });
     }
-    if (rateLimits.window_1w_percent != null && rateLimits.window_1w_percent > 80) {
-      insights.push({ icon: "\uD83D\uDEA8", title: "Weekly Limit Critical", text: `Weekly rate limit at ${rateLimits.window_1w_percent.toFixed(0)}%. Reduce Opus usage to avoid throttling.`, color: "rose" });
+    if (rateLimits.weekly != null && rateLimits.weekly > 80) {
+      insights.push({ icon: "\uD83D\uDEA8", title: "Weekly Limit Critical", text: `Weekly rate limit at ${rateLimits.weekly.toFixed(0)}%. Reduce Opus usage to avoid throttling.`, color: "rose" });
     }
   } else {
     insights.push({ icon: "\uD83D\uDCA1", title: "Enable Rate Limit Tracking", text: "Run cc-telemetry setup-statusline to enable 5-hour and weekly rate limit monitoring.", color: "sky" });
