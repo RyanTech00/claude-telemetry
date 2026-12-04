@@ -132,8 +132,7 @@ export function RetentionSection() {
 
       {info?.migration_required && (
         <p className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-300">
-          Apply <code className="font-mono">supabase/migrations/007_retention_and_fixes.sql</code> to
-          enable data retention.
+          The database needs an update to enable data retention: see <span className="font-medium">Database</span> above.
         </p>
       )}
 

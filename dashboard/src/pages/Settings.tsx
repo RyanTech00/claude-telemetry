@@ -6,6 +6,7 @@ import { usePreferences } from "../hooks/usePreferences";
 import { daysAgo, today } from "../lib/dateUtils";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
 import { RetentionSection } from "../components/RetentionSection";
+import { DatabaseSection } from "../components/DatabaseSection";
 import { AppearanceSection } from "../components/AppearanceSection";
 import { TelegramSetup } from "../components/TelegramSetup";
 
@@ -502,6 +503,9 @@ export function Settings() {
 
       {/* Notifications */}
       <NotificationsSection prefs={prefs} save={save} />
+
+      {/* Database schema */}
+      <DatabaseSection />
 
       {/* Data retention */}
       <RetentionSection />

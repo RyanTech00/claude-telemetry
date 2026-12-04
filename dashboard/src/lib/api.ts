@@ -501,3 +501,45 @@ export async function downloadExport(
   a.click();
   URL.revokeObjectURL(a.href);
 }
+
+// --- Database schema updates (functions/api/db-migrations.ts) ---
+
+export interface PendingMigration {
+  version: number;
+  name: string;
+  title: string;
+}
+
+export interface DbStatus {
+  current: number;
+  latest: number;
+  pending: PendingMigration[];
+  tracked: boolean;
+  project_ref: string | null;
+}
+
+export interface DbUpdateResult {
+  applied: PendingMigration[];
+  skipped: PendingMigration[];
+  failed: (PendingMigration & { error: string }) | null;
+  current: number;
+  latest: number;
+}
+
+export function fetchDbStatus(): Promise<DbStatus> {
+  return fetchJson<DbStatus>("db-migrations");
+}
+
+/** Applies the pending migrations. The token is sent once and never stored. */
+export async function applyDbMigrations(token: string): Promise<DbUpdateResult> {
+  const res = await fetch(`${API_BASE}/db-migrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ token }),
+  });
+  if (res.status === 401) handleUnauthorized();
+  const data = (await res.json().catch(() => ({}))) as DbUpdateResult & { error?: string };
+  if (res.status === 422 && data.failed) return data; // stopped at a failing migration
+  if (!res.ok) throw new Error(data.error || `API error ${res.status}`);
+  return data;
+}
