@@ -18,6 +18,7 @@ Go to **SQL Editor** in the Supabase Dashboard and run each migration **in order
 | 4 | [`004_blocks.sql`](migrations/004_blocks.sql) | 5-hour block tracking |
 | 5 | [`005_notifications.sql`](migrations/005_notifications.sql) | Notification history + notifications JSONB column on user_preferences |
 | 6 | [`006_effort_usage.sql`](migrations/006_effort_usage.sql) | Daily usage per reasoning effort level + `get_effort_breakdown` RPC |
+| 7 | [`007_retention_and_fixes.sql`](migrations/007_retention_and_fixes.sql) | v0.4.0: data retention policy (`retention_settings`, `apply_retention`, `get_storage_stats`), ORDER BY fixes in the summary RPCs, `machines.sync_interval_minutes`, RPCs restricted to `service_role` |
 
 > **Important:** Migrations must be applied sequentially — each builds on the previous.
 
@@ -46,7 +47,8 @@ These are used as Cloudflare Pages secrets (`SUPABASE_URL` and `SUPABASE_SERVICE
 | `blocks` | stats-cache.json | 5-hour usage block tracking |
 | `rate_limits` | ccost (optional) | Rate limit window data |
 | `stats_extra` | stats-cache.json | Hour counts, activity, model usage |
-| `sync_log` | Agent sync | Sync history and errors |
+| `sync_log` | Agent sync | Sync history and errors (pruned by the retention policy) |
+| `retention_settings` | Dashboard (Settings) | Single-row data retention policy; applied daily by the cron worker |
 | `users` | Supabase Auth | Dashboard users |
 | `machine_owners` | Auto | User-machine ownership |
 | `user_preferences` | Dashboard | Plan selection, budgets, thresholds, notification settings |
