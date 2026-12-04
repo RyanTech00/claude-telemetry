@@ -379,6 +379,9 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
         click.echo("  Check your supabase_url and supabase_service_key in config.", err=True)
         raise SystemExit(1)
 
+    from .updater import report_version
+    report_version(client, machine_id)
+
     # Daily usage
     click.echo("\n  Collecting daily usage...", nl=False)
     since = None

@@ -7,6 +7,7 @@ import { daysAgo, today } from "../lib/dateUtils";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
 import { RetentionSection } from "../components/RetentionSection";
 import { DatabaseSection } from "../components/DatabaseSection";
+import { VersionsSection } from "../components/VersionsSection";
 import { AppearanceSection } from "../components/AppearanceSection";
 import { TelegramSetup } from "../components/TelegramSetup";
 
@@ -24,7 +25,7 @@ interface Machine {
 const DEFAULT_NOTIF: NotificationPrefs = {
   webhook_url: null,
   webhook_enabled: false,
-  types: { project_budget: true, rate_limit: true, subscription: true },
+  types: { project_budget: true, rate_limit: true, subscription: true, release: true },
 };
 
 function NotificationsSection({ prefs, save }: { prefs: { notifications?: NotificationPrefs }; save: (data: Record<string, unknown>) => void }) {
@@ -91,6 +92,15 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
             className="rounded border-white/[0.1] bg-white/[0.05]"
           />
           <span className="text-xs text-slate-300">Claude plan renews in 3 days and the day before, or has a payment problem</span>
+        </label>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={types.release !== false}
+            onChange={(e) => update({ types: { ...types, release: e.target.checked } })}
+            className="rounded border-white/[0.1] bg-white/[0.05]"
+          />
+          <span className="text-xs text-slate-300">A new version is released (on Telegram, with a button to update the agents)</span>
         </label>
       </div>
 
@@ -503,6 +513,9 @@ export function Settings() {
 
       {/* Notifications */}
       <NotificationsSection prefs={prefs} save={save} />
+
+      {/* Versions */}
+      <VersionsSection />
 
       {/* Database schema */}
       <DatabaseSection />

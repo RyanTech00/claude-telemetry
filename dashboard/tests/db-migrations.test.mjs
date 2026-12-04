@@ -138,7 +138,19 @@ let v = await versions();
 check("recorded in schema_migrations, with checksums", v.length === MIGRATIONS.length && v.every((x) => x.endsWith(":dashboard")) &&
   (await q(db, "select count(*) from schema_migrations where checksum ~ '^[0-9a-f]{64}$'")) === String(MIGRATIONS.length));
 check("the schema is complete", await exists("to_regclass('public.retention_settings')") &&
-  (await q(db, "select count(*) from information_schema.columns where table_name='rate_limits' and column_name='details'")) === "1");
+  (await q(db, "select count(*) from information_schema.columns where table_name='rate_limits' and column_name='details'")) === "1" &&
+  await exists("to_regclass('public.agent_updates')") &&
+  (await q(db, "select count(*) from information_schema.columns where table_name='machines' and column_name='agent_version'")) === "1");
+check("agent_updates: row level security on, no access for anon/authenticated",
+  (await q(db, "select relrowsecurity from pg_class where relname='agent_updates'")) === "t" &&
+  (await q(db, "select has_table_privilege('anon','public.agent_updates','select') or has_table_privilege('authenticated','public.agent_updates','insert')")) === "f");
+check("agent_updates: one open request per machine and version, versions must look like 1.2.3", await (async () => {
+  const m = await q(db, "with i as (insert into machines (name, api_key) values ('t','t-key') returning id) select id from i");
+  const ins = (v, st = "pending") => q(db, `insert into agent_updates (machine_id, target_version, status) values ('${m}', '${v}', '${st}')`).then(() => true, () => false);
+  const ok1 = await ins("0.4.1"), dup = await ins("0.4.1"), done = await ins("0.4.1", "done"), bad = await ins("0.4.1; drop table x");
+  await q(db, `delete from machines where id='${m}'`);
+  return ok1 && !dup && done && !bad && (await q(db, "select count(*) from agent_updates")) === "0";
+})());
 check("schema_migrations: row level security on, no access for anon/authenticated",
   (await q(db, "select relrowsecurity from pg_class where relname='schema_migrations'")) === "t" &&
   (await q(db, "select has_table_privilege('anon','public.schema_migrations','select') or has_table_privilege('authenticated','public.schema_migrations','select')")) === "f");
@@ -151,11 +163,11 @@ check("running it again changes nothing", r.status === 200 && r.data.applied.len
 // === B. A v0.3 database (001-005 run by hand)
 db = "migtest_b"; await freshDb(db, 5);
 s = await get();
-check("hand-updated database: found by its tables (005)", s.data.current === 5 && s.data.tracked === false && s.data.pending.map((m) => m.version).join() === "6,7,8");
+check("hand-updated database: found by its tables (005)", s.data.current === 5 && s.data.tracked === false && s.data.pending.map((m) => m.version).join() === "6,7,8,9");
 r = await post({ token: TOKEN });
-check("applies 006-008", r.status === 200 && r.data.applied.map((m) => m.version).join() === "6,7,8");
+check("applies 006-009", r.status === 200 && r.data.applied.map((m) => m.version).join() === "6,7,8,9");
 v = await versions();
-check("earlier ones recorded as found", v.join() === "1:found,2:found,3:found,4:found,5:found,6:dashboard,7:dashboard,8:dashboard");
+check("earlier ones recorded as found", v.join() === "1:found,2:found,3:found,4:found,5:found,6:dashboard,7:dashboard,8:dashboard,9:dashboard");
 
 // === C. A failing migration leaves nothing behind and stops
 db = "migtest_c"; await freshDb(db, 5);
@@ -165,18 +177,18 @@ check("stops at the failure and says why", r.status === 422 && r.data.applied.ma
   r.data.failed?.version === 7 && /division by zero/.test(r.data.failed.error));
 check("the failed migration left nothing behind", !(await exists("to_regclass('public.retention_settings')")) &&
   (await q(db, "select max(version) from schema_migrations")) === "6");
-check("008 was not attempted", !(await versions()).some((x) => x.startsWith("8:")));
+check("008 and 009 were not attempted", !(await versions()).some((x) => /^[89]:/.test(x)));
 mutate = (sql) => sql;
 r = await post({ token: TOKEN });
-check("after the fix, it continues from 007", r.status === 200 && r.data.applied.map((m) => m.version).join() === "7,8");
+check("after the fix, it continues from 007", r.status === 200 && r.data.applied.map((m) => m.version).join() === "7,8,9");
 
 // === D. Two updates at the same time
 db = "migtest_d"; await freshDb(db, 5);
 const [r1, r2] = await Promise.all([post({ token: TOKEN }), post({ token: TOKEN })]);
 const done = [...r1.data.applied, ...r2.data.applied].map((m) => m.version).sort().join();
-check("two at once: each migration applied exactly once", !r1.data.failed && !r2.data.failed && done === "6,7,8" &&
-  [...r1.data.skipped, ...r2.data.skipped].every((m) => [6, 7, 8].includes(m.version)));
-check("... and recorded once", (await versions()).join() === "1:found,2:found,3:found,4:found,5:found,6:dashboard,7:dashboard,8:dashboard");
+check("two at once: each migration applied exactly once", !r1.data.failed && !r2.data.failed && done === "6,7,8,9" &&
+  [...r1.data.skipped, ...r2.data.skipped].every((m) => [6, 7, 8, 9].includes(m.version)));
+check("... and recorded once", (await versions()).join() === "1:found,2:found,3:found,4:found,5:found,6:dashboard,7:dashboard,8:dashboard,9:dashboard");
 
 // === E. Safety
 db = "migtest_e"; await freshDb(db, 5);

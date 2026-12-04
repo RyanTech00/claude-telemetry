@@ -49,7 +49,12 @@ let legacyDb = false;
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url);
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status });
-  if (url.hostname === "api.telegram.org") { telegrams.push(JSON.parse(init.body).text); return json({ ok: true }); }
+  if (url.hostname === "api.telegram.org") {
+    if (url.pathname.endsWith("/sendMessage")) telegrams.push(JSON.parse(init.body).text);
+    return json({ ok: true });
+  }
+  if (url.hostname === "api.github.com") return json({ message: "Not Found" }, 404); // no release yet: no release alerts here
+  if (url.pathname === "/rest/v1/machines") return json([]);
   const path = url.pathname.replace("/rest/v1/", "");
   if (path === "user_preferences") return json([prefs]);
   if (path === "rate_limits") {

@@ -9,21 +9,15 @@
  *   { action: "toggle", enabled } pause / resume without losing the setup
  *   { action: "disconnect" }      forget the token and chat
  *
- * The bot token never goes back to the browser.
+ * The bot token never goes back to the browser. Once the chat is linked, the
+ * bot gets a webhook so its buttons work (see _shared/telegramWebhook.ts).
  */
+
+import { ensureWebhook, removeWebhook, tg, WEBHOOK_PATH, type TelegramConfig } from "../_shared/telegramWebhook";
 
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
-}
-
-interface TelegramConfig {
-  bot_token?: string | null;
-  bot_username?: string | null;
-  chat_id?: number | null;
-  chat_name?: string | null;
-  enabled?: boolean;
-  link_code?: string | null;
 }
 
 const TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,50}$/;
@@ -69,19 +63,6 @@ async function saveConfig(env: Env, userId: string, cfg: TelegramConfig | null):
   return res.ok;
 }
 
-async function tg<T>(token: string, method: string, body?: unknown): Promise<{ ok: boolean; result?: T; description?: string; error_code?: number }> {
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body ?? {}),
-    });
-    return (await res.json()) as { ok: boolean; result?: T; description?: string };
-  } catch (e) {
-    return { ok: false, description: String(e) };
-  }
-}
-
 async function sendTelegram(token: string, chatId: number, html: string): Promise<boolean> {
   const r = await tg(token, "sendMessage", {
     chat_id: chatId,
@@ -123,7 +104,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   if (!userId) return json({ error: "Unauthorized" }, 401);
   const cfg = await loadConfig(env, userId);
   if (cfg === "missing_column") return json({ error: "Apply migration 007 to enable Telegram." }, 409);
-  return json(publicView(cfg));
+  // Chats linked before the webhook existed get it here, so their buttons work.
+  return json(publicView(await ensureWebhook(env, userId, cfg, new URL(request.url).origin)));
 };
 
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
@@ -142,10 +124,18 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       }
       const me = await tg<{ username: string }>(token, "getMe");
       if (!me.ok || !me.result) return json({ error: "Telegram rejected this token. Copy it again from @BotFather." }, 400);
+      // Linking reads the chat with getUpdates, which doesn't work while a webhook is set.
+      if (current?.bot_token && current.bot_token !== token) await removeWebhook(current.bot_token);
       // Drop updates sent before this setup so an old /start cannot link the wrong chat.
-      const old = await tg<Update[]>(token, "getUpdates", { timeout: 0, limit: 100 });
+      let old = await tg<Update[]>(token, "getUpdates", { timeout: 0, limit: 100 });
       if (!old.ok && old.error_code === 409) {
-        return json({ error: "This bot has a webhook set. Use a new bot just for alerts." }, 400);
+        // Our own webhook (connecting again)? Remove it. Someone else's: leave that bot alone.
+        const info = await tg<{ url?: string }>(token, "getWebhookInfo");
+        if (!info.result?.url?.endsWith(WEBHOOK_PATH)) {
+          return json({ error: "This bot has a webhook set. Use a new bot just for alerts." }, 400);
+        }
+        await removeWebhook(token);
+        old = await tg<Update[]>(token, "getUpdates", { timeout: 0, limit: 100 });
       }
       const last = old.result?.at(-1)?.update_id;
       if (last != null) await tg(token, "getUpdates", { offset: last + 1, timeout: 0 });
@@ -186,9 +176,9 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       await sendTelegram(
         current.bot_token,
         chat.id,
-        "<b>Claude Telemetry connected</b>\nYou will get alerts here when a project budget or a rate limit reaches 90%.",
+        "<b>Claude Telemetry connected</b>\nYou will get alerts here when a project budget or a rate limit reaches 90%, before your plan renews, and when a new version is out.",
       );
-      return json(publicView(cfg));
+      return json(publicView(await ensureWebhook(env, userId, cfg, new URL(request.url).origin)));
     }
 
     case "test": {
@@ -209,6 +199,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     }
 
     case "disconnect": {
+      if (current?.bot_token) await removeWebhook(current.bot_token);
       await saveConfig(env, userId, null);
       return json(publicView(null));
     }

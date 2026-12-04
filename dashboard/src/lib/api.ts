@@ -368,6 +368,8 @@ export interface NotificationPrefs {
     rate_limit: boolean;
     /** Claude plan renewal reminders and payment problems (default on) */
     subscription?: boolean;
+    /** A new release is out (default on) */
+    release?: boolean;
   };
 }
 
@@ -542,4 +544,41 @@ export async function applyDbMigrations(token: string): Promise<DbUpdateResult> 
   if (res.status === 422 && data.failed) return data; // stopped at a failing migration
   if (!res.ok) throw new Error(data.error || `API error ${res.status}`);
   return data;
+}
+
+// --- Versions and agent updates (functions/api/versions.ts) ---
+
+export interface AgentUpdate {
+  target_version: string;
+  status: "pending" | "running" | "done" | "failed";
+  requested_via: string;
+  message: string | null;
+  requested_at: string;
+  finished_at: string | null;
+}
+
+export interface VersionsInfo {
+  dashboard: string;
+  latest: { version: string; name: string; url: string; published_at: string | null } | null;
+  database: { current: number; latest: number } | null;
+  machines: Array<{
+    id: string;
+    name: string;
+    agent_version: string | null;
+    last_sync_at: string | null;
+    is_active: boolean | null;
+    update: AgentUpdate | null;
+  }>;
+}
+
+export function fetchVersions(): Promise<VersionsInfo> {
+  return fetchJson<VersionsInfo>("versions");
+}
+
+export function requestAgentUpdate(): Promise<{ message: string; requested: string[] }> {
+  return postJson("versions", { action: "update_agents" });
+}
+
+export function sendReleasePreview(): Promise<{ ok: boolean }> {
+  return postJson("versions", { action: "telegram_preview" });
 }

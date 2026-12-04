@@ -50,7 +50,7 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
 - **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
-- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack webhooks, for budget and rate limit thresholds
+- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack webhooks, for budget and rate limit thresholds, plan renewals and new releases (on Telegram with a button that updates your agents)
 - **Every Claude model** — families and versions (Opus, Sonnet, Haiku, Fable, and future ones) are detected from your data
 - **Light and dark theme** — or follow the system setting
 - **Setup wizard** (`cc-telemetry setup`) — one command configures hooks, MCP, statusline, daemon
@@ -72,6 +72,7 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
    6. [`supabase/migrations/006_effort_usage.sql`](supabase/migrations/006_effort_usage.sql)
    7. [`supabase/migrations/007_retention_and_fixes.sql`](supabase/migrations/007_retention_and_fixes.sql)
    8. [`supabase/migrations/008_plan_usage.sql`](supabase/migrations/008_plan_usage.sql)
+   9. [`supabase/migrations/009_versions_and_updates.sql`](supabase/migrations/009_versions_and_updates.sql)
 
    Or skip this step: once the dashboard is up and you've signed in, *Settings → Database* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
@@ -90,6 +91,8 @@ npx wrangler pages secret put SUPABASE_URL        # paste Project URL
 npx wrangler pages secret put SUPABASE_SERVICE_KEY # paste service_role key
 npx wrangler pages secret put ALLOWED_EMAILS       # e.g. "you@email.com,friend@email.com"
 npx wrangler pages secret put CRON_SECRET          # random string for webhook cron auth
+# Optional, for forks: follow your own releases (default RyanTech00/claude-telemetry)
+# npx wrangler pages secret put GITHUB_REPO        # e.g. "you/claude-telemetry"
 npm run build
 npx wrangler pages deploy dist
 ```
@@ -255,7 +258,7 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.4.0** — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`008` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
+Latest: **v0.4.0** — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
 
 ## License
 

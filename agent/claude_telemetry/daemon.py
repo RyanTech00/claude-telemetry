@@ -54,6 +54,9 @@ def _run_sync_cycle(config: dict[str, Any], interval_minutes: int | None = None)
         "hostname": _platform.node(),
     }, on_conflict="id").execute()
 
+    from .updater import report_version
+    report_version(client, machine_id)
+
     # Report the effective sync interval so the dashboard can tell "Online" from
     # "Idle" correctly (needs migration 007; ignored on older schemas).
     if interval_minutes:
@@ -177,15 +180,34 @@ def run_daemon(interval_minutes: int = 15, verbose: bool = False) -> None:
                 "Sync failed (attempt %d): %s. Retrying in %ds",
                 consecutive_failures, e, backoff,
             )
-            _sleep_interruptible(backoff, lambda: shutdown_requested)
+            _wait(backoff, lambda: shutdown_requested, interval_minutes, verbose)
             continue
 
         # Sleep until next cycle
         sleep_seconds = interval_minutes * 60
         logger.debug("Next sync in %dm", interval_minutes)
-        _sleep_interruptible(sleep_seconds, lambda: shutdown_requested)
+        _wait(sleep_seconds, lambda: shutdown_requested, interval_minutes, verbose)
 
     logger.info("Daemon stopped.")
+
+
+UPDATE_CHECK_EVERY_S = 60
+
+
+def _wait(seconds: float, should_stop: Any, interval_minutes: int, verbose: bool) -> None:
+    """Sleep until the next sync, looking for update requests once a minute."""
+    from .updater import check_and_update, restart_daemon
+
+    end = time.monotonic() + seconds
+    while not should_stop():
+        if check_and_update(load_config()):
+            logger.info("Restarting on the new version...")
+            restart_daemon(interval_minutes, verbose)
+            return
+        left = end - time.monotonic()
+        if left <= 0:
+            return
+        _sleep_interruptible(min(UPDATE_CHECK_EVERY_S, left), should_stop)
 
 
 def _sleep_interruptible(seconds: float, should_stop: Any) -> None:

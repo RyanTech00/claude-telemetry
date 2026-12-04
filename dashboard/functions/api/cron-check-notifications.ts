@@ -6,6 +6,8 @@
  *   2. Rate limit (5h or weekly) at 90%+
  *   3. The Claude plan: renews in 3 days / within a day (one reminder each per
  *      renewal), or has a payment problem, is paused or no longer active.
+ *   4. A new release is out (once per release), with an "Update agents now"
+ *      button on Telegram.
  *
  * Sends webhook and Telegram alerts. Max 1 per type per day.
  *
@@ -15,17 +17,22 @@
  */
 
 import { nextRenewal, parseSubscription, subscriptionProblem, untilLabel } from "../../src/lib/subscription";
+import { DASHBOARD_VERSION } from "../_shared/version.generated";
+import { loadMachines } from "../_shared/agentUpdates";
+import { compareVersions, latestRelease, releaseMessage, type Release } from "../_shared/releases";
+import { ensureWebhook } from "../_shared/telegramWebhook";
 
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
   CRON_SECRET?: string;
+  GITHUB_REPO?: string;
 }
 
 interface NotifPrefs {
   webhook_url: string | null;
   webhook_enabled: boolean;
-  types: { project_budget: boolean; rate_limit: boolean; subscription?: boolean };
+  types: { project_budget: boolean; rate_limit: boolean; subscription?: boolean; release?: boolean };
 }
 
 interface TelegramConfig {
@@ -48,6 +55,8 @@ interface Alert {
   fields: Array<{ name: string; value: string; inline: boolean }>;
   color: number;
   url_path: string;
+  /** Telegram gets this text and these buttons instead of the generic layout. */
+  telegram?: { text: string; reply_markup?: unknown };
 }
 
 async function supabaseGet(env: Env, path: string): Promise<unknown> {
@@ -149,7 +158,7 @@ async function subscriptionAlerts(env: Env, now = new Date()): Promise<Alert[]> 
   }];
 }
 
-async function checkAlerts(env: Env, user: UserRow): Promise<Alert[]> {
+async function checkAlerts(env: Env, user: UserRow, release: Release | null): Promise<Alert[]> {
   const alerts: Alert[] = [];
   const types = user.notifications?.types || {};
 
@@ -229,7 +238,34 @@ async function checkAlerts(env: Env, user: UserRow): Promise<Alert[]> {
     alerts.push(...(await subscriptionAlerts(env)));
   }
 
+  // 4. A new release
+  if (types.release !== false && release) {
+    const alert = await releaseAlert(env, release);
+    if (alert) alerts.push(alert);
+  }
+
   return alerts;
+}
+
+/** Announce a release newer than this dashboard or than one of the agents. */
+async function releaseAlert(env: Env, release: Release): Promise<Alert | null> {
+  const machines = (await loadMachines(env)).filter((m) => m.is_active !== false);
+  const behind = compareVersions(DASHBOARD_VERSION, release.version) < 0 ||
+    machines.some((m) => m.agent_version && compareVersions(m.agent_version, release.version) < 0);
+  if (!behind) return null;
+  const msg = releaseMessage(release, DASHBOARD_VERSION, machines);
+  return {
+    type: `release_${release.version}`,
+    title: `Claude Telemetry ${release.version} is out`,
+    description: `A new version is out (you have dashboard ${DASHBOARD_VERSION}). See what's new and how to update.`,
+    fields: [
+      { name: "Version", value: release.version, inline: true },
+      { name: "Release notes", value: release.url, inline: false },
+    ],
+    color: 5793266,
+    url_path: "/settings",
+    telegram: { text: msg.text, reply_markup: msg.reply_markup },
+  };
 }
 
 async function sendWebhook(url: string, alert: Alert): Promise<boolean> {
@@ -278,6 +314,18 @@ function escapeHtml(s: string): string {
 
 async function sendTelegram(cfg: TelegramConfig, alert: Alert): Promise<boolean> {
   if (!cfg.bot_token || cfg.chat_id == null) return false;
+  if (alert.telegram) {
+    try {
+      const res = await fetch(`https://api.telegram.org/bot${cfg.bot_token}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: cfg.chat_id, text: alert.telegram.text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: alert.telegram.reply_markup }),
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
   // **bold** (Discord markdown) -> <b>bold</b>
   const desc = escapeHtml(alert.description).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
   const fields = alert.fields.map((f) => `${escapeHtml(f.name)}: <b>${escapeHtml(f.value)}</b>`).join("\n");
@@ -314,6 +362,8 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   }
 
   const users = await loadUsers(context.env);
+  const release = await latestRelease(context.env);
+  const origin = new URL(context.request.url).origin;
 
   let totalSent = 0;
 
@@ -324,12 +374,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const telegramOn = !!tg?.enabled && !!tg.bot_token && tg.chat_id != null;
     if (!webhookOn && !telegramOn) continue;
 
-    const alerts = await checkAlerts(context.env, user);
+    // Chats linked before the webhook existed get it here, so the update button works.
+    if (telegramOn && tg) user.telegram = (await ensureWebhook(context.env, user.user_id, tg, origin)) ?? tg;
+
+    const alerts = await checkAlerts(context.env, user, release);
 
     for (const alert of alerts) {
-      // Renewal reminders go out once per renewal; everything else at most once a day.
-      const once = alert.type.startsWith("subscription_renews_");
-      const since = once ? new Date(Date.now() - 40 * DAY_MS).toISOString() : `${todayISO()}T00:00:00Z`;
+      // Renewal reminders and releases go out once; everything else at most once a day.
+      const once = alert.type.startsWith("subscription_renews_") || alert.type.startsWith("release_");
+      const since = once ? new Date(Date.now() - 400 * DAY_MS).toISOString() : `${todayISO()}T00:00:00Z`;
       if (await alreadySent(context.env, user.user_id, alert.type, since)) continue;
 
       const channels: Array<[string, () => Promise<boolean>]> = [];
