@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from .models import DailyUsage, SessionUsage, RateLimit, BlockUsage
-from .tools import ToolsError, ccusage_command
+from .tools import ToolsError, ccusage_command, hidden_window
 
 
 class CollectorError(Exception):
@@ -31,6 +31,7 @@ def _run_command(cmd: list[str], timeout: int = 300) -> str:
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
+            **hidden_window(),
         )
     except (OSError, subprocess.TimeoutExpired) as e:
         raise CollectorError(f"Command failed: {' '.join(cmd)}\n{e}") from e

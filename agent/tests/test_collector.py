@@ -169,3 +169,20 @@ class TestHelpers:
     def test_session_id_to_project_projects_dir(self) -> None:
         result = _session_id_to_project("C--Users-TestUser-Projects-my-app")
         assert result == "my-app"
+
+
+class TestNoConsoleWindow:
+    def test_ccusage_runs_without_a_console_window(self) -> None:
+        """The daemon and hook run under pythonw; node must not pop a terminal open."""
+        import os
+        import subprocess
+        from claude_telemetry import collector
+
+        result = MagicMock(returncode=0, stdout="{}", stderr="")
+        with patch.object(collector.subprocess, "run", return_value=result) as run:
+            collector._run_command(["ccusage", "claude", "daily"])
+        kwargs = run.call_args.kwargs
+        if os.name == "nt":
+            assert kwargs["creationflags"] == subprocess.CREATE_NO_WINDOW
+        else:
+            assert "creationflags" not in kwargs
