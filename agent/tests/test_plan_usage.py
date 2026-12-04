@@ -3,6 +3,7 @@
 import json
 import logging
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,23 @@ SAMPLE: dict[str, Any] = {
     },
 }
 
+# Shapes of the real profile/account responses, with made-up personal data.
+PROFILE: dict[str, Any] = {
+    "account": {"uuid": "acc-uuid-1", "full_name": "Person Name", "email": "person@example.com",
+                "has_claude_max": True, "has_claude_pro": False},
+    "organization": {"uuid": "org-max", "name": "person@example.com's Organization",
+                     "organization_type": "claude_max", "billing_type": "stripe_subscription",
+                     "rate_limit_tier": "default_claude_max_5x", "has_extra_usage_enabled": False,
+                     "subscription_status": "active", "subscription_created_at": "2026-08-07T10:04:41.612163Z"},
+}
+ACCOUNT: dict[str, Any] = {
+    "email_address": "person@example.com",
+    "memberships": [
+        {"organization": {"uuid": "org-api", "billing_issue": {"kind": "card_declined"}, "subscription_pause": None}},
+        {"organization": {"uuid": "org-max", "billing_issue": None, "subscription_pause": None}},
+    ],
+}
+
 ACCESS = "sk-ant-oat01-ACCESS-SECRET"
 REFRESH = "sk-ant-ort01-REFRESH-SECRET"
 
@@ -52,6 +70,7 @@ def login(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(plan_usage, "credentials_path", lambda: creds)
     monkeypatch.setattr(plan_usage, "_LOCK", tmp_path / ".oauth_refresh.lock")
     monkeypatch.setattr(plan_usage, "_read_keychain", lambda: None)
+    monkeypatch.setattr(plan_usage, "_SUBSCRIPTION_CACHE", tmp_path / "subscription.json")
 
     def write(expires_in_ms: int, access: str = ACCESS) -> None:
         creds.write_text(json.dumps({
@@ -71,12 +90,21 @@ class FakeHttp:
         self.calls: list[tuple[str, dict[str, str], Any]] = []
         self.usage_status = 200
         self.token_reply: tuple[int, Any] = (200, {"access_token": "NEW-ACCESS", "refresh_token": "NEW-REFRESH", "expires_in": 28800})
+        self.profile_reply: tuple[int, Any] = (200, PROFILE)
+        self.account_reply: tuple[int, Any] = (200, ACCOUNT)
+
+    def urls(self) -> list[str]:
+        return [c[0] for c in self.calls]
 
     def __call__(self, req) -> tuple[int, Any]:  # noqa: ANN001
         body = json.loads(req.data) if req.data else None
         self.calls.append((req.full_url, dict(req.header_items()), body))
         if req.full_url == plan_usage.TOKEN_URL:
             return self.token_reply
+        if req.full_url == plan_usage.PROFILE_URL:
+            return self.profile_reply
+        if req.full_url == plan_usage.ACCOUNT_URL:
+            return self.account_reply
         assert req.full_url == plan_usage.USAGE_URL
         return (self.usage_status, SAMPLE if self.usage_status == 200 else {"error": "x"})
 
@@ -184,6 +212,85 @@ class TestRead:
             raise plan_usage.PlanUsageError("could not reach Anthropic (URLError)")
         monkeypatch.setattr(plan_usage, "_http_json", boom)
         assert plan_usage.read_plan_usage() is None
+
+
+class TestSubscription:
+    def test_parse_keeps_plan_and_state_only(self) -> None:
+        s = plan_usage.parse_subscription(PROFILE, ACCOUNT)
+        assert s["plan"] == "Max 5x" and s["status"] == "active"
+        assert s["started_at"].startswith("2026-08-07T10:04:41")
+        assert s["billing_type"] == "stripe_subscription"
+        # The payment problem belongs to another organization: not this plan's.
+        assert s["billing_issue"] is False and s["paused"] is False
+        text = json.dumps(s)
+        for private in ("person@example.com", "Person Name", "org-max", "acc-uuid-1"):
+            assert private not in text
+
+    def test_payment_problem_and_pause(self) -> None:
+        account = {"memberships": [{"organization": {"uuid": "org-max", "billing_issue": {"kind": "past_due"},
+                                                     "subscription_pause": {"resumes_at": "x"}}}]}
+        s = plan_usage.parse_subscription(PROFILE, account)
+        assert s["billing_issue"] is True and s["paused"] is True
+
+    def test_without_account_state_is_unknown(self) -> None:
+        s = plan_usage.parse_subscription(PROFILE, None)
+        assert s["billing_issue"] is None and s["paused"] is None
+
+    @pytest.mark.parametrize("org_type,tier,label", [
+        ("claude_max", "default_claude_max_20x", "Max 20x"),
+        ("claude_pro", "default_claude_pro", "Pro"),
+        ("claude_team", None, "Team"),
+        ("something_new", None, None),
+    ])
+    def test_plan_names(self, org_type: str, tier: str | None, label: str | None) -> None:
+        assert plan_usage._plan_label(org_type, tier) == label
+
+    def test_garbage_is_none(self) -> None:
+        assert plan_usage.parse_subscription(None) is None
+        assert plan_usage.parse_subscription({"organization": "x"}) is None
+
+    def test_sent_with_the_usage_and_asked_only_every_few_hours(self, login, http) -> None:  # noqa: ANN001
+        _, write = login
+        write(expires_in_ms=3_600_000)
+        r = plan_usage.read_plan_usage()
+        assert r["details"]["subscription"]["plan"] == "Max 5x"
+        assert http.urls() == [plan_usage.USAGE_URL, plan_usage.PROFILE_URL, plan_usage.ACCOUNT_URL]
+        http.calls.clear()
+        r = plan_usage.read_plan_usage()
+        assert r["details"]["subscription"]["status"] == "active", "served from the cache"
+        assert http.urls() == [plan_usage.USAGE_URL]
+
+    def test_asked_again_once_the_cache_is_old(self, login, http) -> None:  # noqa: ANN001
+        _, write = login
+        write(expires_in_ms=3_600_000)
+        old = plan_usage.parse_subscription(PROFILE, ACCOUNT, now=datetime.now(timezone.utc) - timedelta(hours=7))
+        plan_usage._SUBSCRIPTION_CACHE.write_text(json.dumps(old))
+        plan_usage.read_plan_usage()
+        assert plan_usage.PROFILE_URL in http.urls()
+
+    def test_failure_keeps_the_last_answer_and_the_usage(self, login, http) -> None:  # noqa: ANN001
+        _, write = login
+        write(expires_in_ms=3_600_000)
+        old = plan_usage.parse_subscription(PROFILE, ACCOUNT, now=datetime.now(timezone.utc) - timedelta(hours=7))
+        plan_usage._SUBSCRIPTION_CACHE.write_text(json.dumps(old))
+        http.profile_reply = (500, None)
+        r = plan_usage.read_plan_usage()
+        assert r["window_5h_percent"] == 51.6
+        assert r["details"]["subscription"]["checked_at"] == old["checked_at"]
+
+    def test_no_subscription_still_gives_usage(self, login, http) -> None:  # noqa: ANN001
+        _, write = login
+        write(expires_in_ms=3_600_000)
+        http.profile_reply = (403, {"error": "scope"})
+        r = plan_usage.read_plan_usage()
+        assert r["window_5h_percent"] == 51.6 and "subscription" not in r["details"]
+
+    def test_cache_holds_nothing_private(self, login, http) -> None:  # noqa: ANN001
+        _, write = login
+        write(expires_in_ms=3_600_000)
+        plan_usage.read_plan_usage()
+        text = plan_usage._SUBSCRIPTION_CACHE.read_text()
+        assert "person@example.com" not in text and ACCESS not in text and "org-max" not in text
 
 
 class TestCollector:

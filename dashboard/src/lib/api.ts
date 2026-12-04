@@ -366,6 +366,8 @@ export interface NotificationPrefs {
   types: {
     project_budget: boolean;
     rate_limit: boolean;
+    /** Claude plan renewal reminders and payment problems (default on) */
+    subscription?: boolean;
   };
 }
 

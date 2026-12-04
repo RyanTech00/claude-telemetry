@@ -23,7 +23,7 @@ interface Machine {
 const DEFAULT_NOTIF: NotificationPrefs = {
   webhook_url: null,
   webhook_enabled: false,
-  types: { project_budget: true, rate_limit: true },
+  types: { project_budget: true, rate_limit: true, subscription: true },
 };
 
 function NotificationsSection({ prefs, save }: { prefs: { notifications?: NotificationPrefs }; save: (data: Record<string, unknown>) => void }) {
@@ -81,6 +81,15 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
             className="rounded border-white/[0.1] bg-white/[0.05]"
           />
           <span className="text-xs text-slate-300">Rate limit (5h or weekly) reaches 90%</span>
+        </label>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={types.subscription !== false}
+            onChange={(e) => update({ types: { ...types, subscription: e.target.checked } })}
+            className="rounded border-white/[0.1] bg-white/[0.05]"
+          />
+          <span className="text-xs text-slate-300">Claude plan renews in 3 days and the day before, or has a payment problem</span>
         </label>
       </div>
 

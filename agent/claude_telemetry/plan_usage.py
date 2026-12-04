@@ -11,8 +11,12 @@ using the OAuth login that Claude Code keeps in ~/.claude/.credentials.json
 (on macOS, read-only from the Keychain). This is not a documented public API:
 everything here fails soft, and the status line log stays as the fallback.
 
-The token only ever goes to Anthropic (the usage URL and Claude Code's own
-token URL). It is never logged, printed or uploaded.
+Every few hours we also read the plan and the subscription's state (active,
+payment problem, paused) from the profile and account URLs; only those fields
+are kept, never names, emails or ids.
+
+The token only ever goes to Anthropic (the usage, profile and account URLs and
+Claude Code's own token URL). It is never logged, printed or uploaded.
 
 Claude Code's access token lasts a few hours. When Claude Code runs, it renews
 it a few minutes *before* expiry. So we only renew a token that has already
@@ -28,6 +32,7 @@ import json
 import logging
 import os
 import platform
+import re
 import subprocess
 import time
 import urllib.error
@@ -44,12 +49,18 @@ USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
 # Claude Code's public OAuth client id (the one its login was issued to).
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
+# The plan and the subscription's state (what the app shows under Settings > Billing).
+PROFILE_URL = "https://api.anthropic.com/api/oauth/profile"
+ACCOUNT_URL = "https://api.anthropic.com/api/oauth/account"
+# The subscription rarely changes: ask at most this often.
+SUBSCRIPTION_EVERY_S = 6 * 3600
 USER_AGENT = "cc-telemetry"
 TIMEOUT = 20
 # Renew only once the token has been expired this long (see module docstring).
 EXPIRY_GRACE_MS = 60_000
 
 _LOCK = CONFIG_DIR / ".oauth_refresh.lock"
+_SUBSCRIPTION_CACHE = CONFIG_DIR / "subscription.json"
 
 
 class PlanUsageError(Exception):
@@ -117,14 +128,18 @@ def _http_json(req: urllib.request.Request) -> tuple[int, Any]:
         raise PlanUsageError(f"could not reach Anthropic ({type(e).__name__})") from None
 
 
-def fetch_usage(access_token: str) -> tuple[int, Any]:
-    req = urllib.request.Request(USAGE_URL, headers={
+def _get(url: str, access_token: str) -> tuple[int, Any]:
+    req = urllib.request.Request(url, headers={
         "Authorization": f"Bearer {access_token}",
         "anthropic-beta": "oauth-2025-04-20",
         "Accept": "application/json",
         "User-Agent": USER_AGENT,
     })
     return _http_json(req)
+
+
+def fetch_usage(access_token: str) -> tuple[int, Any]:
+    return _get(USAGE_URL, access_token)
 
 
 def _acquire_lock(stale_s: int = 120) -> bool:
@@ -297,6 +312,96 @@ def parse_usage(data: Any, now: datetime | None = None) -> dict[str, Any] | None
     }
 
 
+_PLAN_NAMES = {
+    "claude_pro": "Pro", "claude_max": "Max", "claude_team": "Team", "claude_enterprise": "Enterprise",
+}
+
+
+def _plan_label(org_type: Any, tier: Any) -> str | None:
+    m = re.search(r"max_(\d+)x", tier) if isinstance(tier, str) else None
+    if m:
+        return f"Max {m.group(1)}x"
+    return _PLAN_NAMES.get(org_type) if isinstance(org_type, str) else None
+
+
+def _str(v: Any) -> str | None:
+    return v if isinstance(v, str) and v else None
+
+
+def parse_subscription(profile: Any, account: Any = None, now: datetime | None = None) -> dict[str, Any] | None:
+    """The plan and its state. Keeps no names, emails or ids.
+
+    Claude doesn't say when the next payment is, or whether the plan was set to
+    stop at the end of the period: the dashboard estimates the renewal from the
+    day the subscription started (monthly billing renews on that day).
+    """
+    org = profile.get("organization") if isinstance(profile, dict) else None
+    if not isinstance(org, dict):
+        return None
+    billing_issue = paused = None
+    if isinstance(account, dict):
+        for m in account.get("memberships") or []:
+            o = m.get("organization") if isinstance(m, dict) else None
+            if isinstance(o, dict) and org.get("uuid") and o.get("uuid") == org.get("uuid"):
+                billing_issue = bool(o.get("billing_issue"))
+                paused = bool(o.get("subscription_pause"))
+    now = now or datetime.now(timezone.utc)
+    return {
+        "plan": _plan_label(org.get("organization_type"), org.get("rate_limit_tier")),
+        "organization_type": _str(org.get("organization_type")),
+        "rate_limit_tier": _str(org.get("rate_limit_tier")),
+        "billing_type": _str(org.get("billing_type")),
+        "status": _str(org.get("subscription_status")),
+        "started_at": _iso(org.get("subscription_created_at")),
+        "billing_issue": billing_issue,
+        "paused": paused,
+        "checked_at": now.replace(microsecond=0).isoformat(),
+    }
+
+
+def _read_subscription_cache() -> dict[str, Any] | None:
+    try:
+        data = json.loads(_SUBSCRIPTION_CACHE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def read_subscription(access_token: str, now: datetime | None = None) -> dict[str, Any] | None:
+    """The plan and its state, asked at most every SUBSCRIPTION_EVERY_S. Never raises."""
+    now = now or datetime.now(timezone.utc)
+    cached = _read_subscription_cache()
+    try:
+        checked = datetime.fromisoformat(str((cached or {}).get("checked_at")))
+        if (now - checked).total_seconds() < SUBSCRIPTION_EVERY_S:
+            return cached
+    except (TypeError, ValueError):
+        pass
+    try:
+        status, profile = _get(PROFILE_URL, access_token)
+        if status != 200:
+            log.info("Plan usage: profile answered HTTP %s", status)
+            return cached
+        try:
+            a_status, account = _get(ACCOUNT_URL, access_token)
+        except PlanUsageError:
+            a_status, account = 0, None
+        sub = parse_subscription(profile, account if a_status == 200 else None, now)
+        if sub is None:
+            return cached
+        _SUBSCRIPTION_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        tmp = _SUBSCRIPTION_CACHE.with_name(_SUBSCRIPTION_CACHE.name + ".tmp")
+        tmp.write_text(json.dumps(sub), encoding="utf-8")
+        os.replace(tmp, _SUBSCRIPTION_CACHE)
+        return sub
+    except PlanUsageError as e:
+        log.info("Plan usage: %s", e)
+        return cached
+    except Exception as e:  # never break a sync over this
+        log.warning("Plan usage: subscription check failed (%s)", type(e).__name__)
+        return cached
+
+
 def read_plan_usage() -> dict[str, Any] | None:
     """Current plan usage, or None (no login, offline, API changed...). Never raises."""
     try:
@@ -309,16 +414,23 @@ def read_plan_usage() -> dict[str, Any] | None:
             oauth = refresh_login()
             if oauth is None:
                 return None
-        status, data = fetch_usage(oauth["accessToken"])
+        token = oauth["accessToken"]
+        status, data = fetch_usage(token)
         if status == 401 and where == "file":
             # Expiry time may be off; renew only if it really has expired.
             renewed = refresh_login()
-            if renewed and renewed.get("accessToken") != oauth.get("accessToken"):
-                status, data = fetch_usage(renewed["accessToken"])
+            if renewed and renewed.get("accessToken") != token:
+                token = renewed["accessToken"]
+                status, data = fetch_usage(token)
         if status != 200:
             log.info("Plan usage: Anthropic answered HTTP %s", status)
             return None
-        return parse_usage(data)
+        result = parse_usage(data)
+        if result is not None:
+            sub = read_subscription(token)
+            if sub is not None:
+                result["details"]["subscription"] = sub
+        return result
     except PlanUsageError as e:
         log.info("Plan usage: %s", e)
         return None

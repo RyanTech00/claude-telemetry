@@ -1,16 +1,20 @@
 /**
  * POST /api/cron/check-notifications
  *
- * Runs every 15 min via external cron. Checks 2 conditions:
+ * Runs every 15 min via external cron. Checks:
  *   1. Any project at 90%+ of monthly budget
  *   2. Rate limit (5h or weekly) at 90%+
+ *   3. The Claude plan: renews in 3 days / within a day (one reminder each per
+ *      renewal), or has a payment problem, is paused or no longer active.
  *
- * Sends webhook alerts (Discord/Slack/generic). Max 1 per type per day.
+ * Sends webhook and Telegram alerts. Max 1 per type per day.
  *
  * Also runs the data retention policy (migration 007). apply_retention() is a
  * no-op unless it last ran more than 20 h ago, so this runs it once a day.
  * Protected by X-Cron-Secret header.
  */
+
+import { nextRenewal, parseSubscription, subscriptionProblem, untilLabel } from "../../src/lib/subscription";
 
 interface Env {
   SUPABASE_URL: string;
@@ -21,7 +25,7 @@ interface Env {
 interface NotifPrefs {
   webhook_url: string | null;
   webhook_enabled: boolean;
-  types: { project_budget: boolean; rate_limit: boolean };
+  types: { project_budget: boolean; rate_limit: boolean; subscription?: boolean };
 }
 
 interface TelegramConfig {
@@ -85,12 +89,64 @@ function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-async function alreadySentToday(env: Env, userId: string, type: string): Promise<boolean> {
-  const rows = await supabaseGet(
-    env,
-    `notification_history?user_id=eq.${userId}&type=eq.${type}&sent_at=gte.${todayISO()}T00:00:00Z&limit=1`,
-  ) as Array<unknown>;
-  return rows.length > 0;
+async function alreadySent(env: Env, userId: string, type: string, since: string): Promise<boolean> {
+  const q = new URLSearchParams({ user_id: `eq.${userId}`, type: `eq.${type}`, sent_at: `gte.${since}`, limit: "1" });
+  const rows = await supabaseGet(env, `notification_history?${q}`);
+  return Array.isArray(rows) && rows.length > 0;
+}
+
+const DAY_MS = 86_400_000;
+// Subscription info older than this is not trusted for alerts (the agent asks every 6 h).
+const SUBSCRIPTION_MAX_AGE_MS = 3 * DAY_MS;
+
+function utcDay(d: Date): string {
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
+/** Renewal reminders and plan problems, from the agent's last reading from Claude. */
+async function subscriptionAlerts(env: Env, now = new Date()): Promise<Alert[]> {
+  const rows = await supabaseGet(env, "rate_limits?select=details&source=eq.claude&order=timestamp.desc&limit=1");
+  if (!Array.isArray(rows) || rows.length === 0) return []; // none yet, or no migration 008
+  const sub = parseSubscription((rows[0] as { details?: unknown }).details);
+  if (!sub?.checkedAt || now.getTime() - sub.checkedAt.getTime() > SUBSCRIPTION_MAX_AGE_MS) return [];
+  const plan = sub.plan ?? "Claude";
+
+  const problem = subscriptionProblem(sub);
+  if (problem) {
+    return [{
+      type: "subscription_problem",
+      title: "Claude plan needs attention",
+      description: `Your **${plan}** plan: ${problem} Claude may stop working until it's fixed on claude.ai.`,
+      fields: [
+        { name: "Plan", value: plan, inline: true },
+        { name: "Status", value: sub.status ?? "unknown", inline: true },
+        { name: "Fix it", value: "claude.ai/settings/billing", inline: true },
+      ],
+      color: 15548997,
+      url_path: "/limits",
+    }];
+  }
+
+  if (sub.status !== "active" || !sub.startedAt) return [];
+  const renewal = nextRenewal(sub.startedAt, now);
+  const hours = (renewal.getTime() - now.getTime()) / 3_600_000;
+  if (hours > 72) return [];
+  const which = hours <= 24 ? "1d" : "3d";
+  return [{
+    // One per renewal and reminder (see `once` in the sender).
+    type: `subscription_renews_${renewal.toISOString().slice(0, 10)}_${which}`,
+    title: "Claude plan renews soon",
+    description:
+      `Your **${plan}** plan renews **${untilLabel(renewal, now)}** (${utcDay(renewal)}, estimated). ` +
+      "If you don't want it to renew, cancel on claude.ai before then; the plan then ends that day.",
+    fields: [
+      { name: "Plan", value: plan, inline: true },
+      { name: "Renews", value: `${utcDay(renewal)} (estimated)`, inline: true },
+      { name: "Manage", value: "claude.ai/settings/billing", inline: true },
+    ],
+    color: 3447003,
+    url_path: "/limits",
+  }];
 }
 
 async function checkAlerts(env: Env, user: UserRow): Promise<Alert[]> {
@@ -166,6 +222,11 @@ async function checkAlerts(env: Env, user: UserRow): Promise<Alert[]> {
         });
       }
     }
+  }
+
+  // 3. The Claude plan: renewal reminders and problems
+  if (types.subscription !== false) {
+    alerts.push(...(await subscriptionAlerts(env)));
   }
 
   return alerts;
@@ -266,7 +327,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     const alerts = await checkAlerts(context.env, user);
 
     for (const alert of alerts) {
-      if (await alreadySentToday(context.env, user.user_id, alert.type)) continue;
+      // Renewal reminders go out once per renewal; everything else at most once a day.
+      const once = alert.type.startsWith("subscription_renews_");
+      const since = once ? new Date(Date.now() - 40 * DAY_MS).toISOString() : `${todayISO()}T00:00:00Z`;
+      if (await alreadySent(context.env, user.user_id, alert.type, since)) continue;
 
       const channels: Array<[string, () => Promise<boolean>]> = [];
       if (webhookOn) channels.push(["webhook", () => sendWebhook(notif.webhook_url as string, alert)]);
