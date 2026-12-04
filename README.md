@@ -50,7 +50,9 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
 - **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
-- **Webhook notifications** — Discord/Slack alerts for budget and rate limit thresholds
+- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack webhooks, for budget and rate limit thresholds
+- **Every Claude model** — families and versions (Opus, Sonnet, Haiku, Fable, and future ones) are detected from your data
+- **Light and dark theme** — or follow the system setting
 - **Setup wizard** (`cc-telemetry setup`) — one command configures hooks, MCP, statusline, daemon
 - **Doctor** (`cc-telemetry doctor`) — 10-point health check for all components
 - **Data retention policy** — daily cleanup keeps the database inside the Supabase free tier, with storage usage in Settings
@@ -253,7 +255,7 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.4.0** — data retention policy, reasoning effort tracking (thanks to simoosh), shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: apply migrations `006` and `007`, then run `cc-telemetry setup-hooks` once on each machine.
+Latest: **v0.4.0** — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: apply migrations `006` and `007`, then run `cc-telemetry setup-hooks` once on each machine.
 
 ## License
 

@@ -213,7 +213,7 @@ export function Deploy() {
       </div>
 
       {/* Config form */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5 space-y-4">
+      <div className="card p-5 space-y-4">
         <div>
           <label className="block text-xs font-medium text-slate-400 mb-1">
             Machine Name
@@ -274,7 +274,7 @@ export function Deploy() {
           {commands.map((cmd) => (
             <div
               key={cmd.step}
-              className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4"
+              className="card p-4"
             >
               <div className="mb-2 flex items-center justify-between">
                 <h3 className="text-sm font-medium">

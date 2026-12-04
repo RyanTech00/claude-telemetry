@@ -123,7 +123,7 @@ export function RetentionSection() {
   const barColor = usedPct > 80 ? "bg-rose-500" : usedPct > 60 ? "bg-amber-500" : "bg-emerald-500";
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <h3 className="mb-1 text-sm font-medium">Data Retention</h3>
       <p className="mb-4 text-[11px] text-slate-500">
         Keeps the database inside the Supabase free tier. Daily usage and effort totals are

@@ -2,7 +2,10 @@ import { useState, useMemo, useEffect } from "react";
 import { useUsageData } from "../hooks/useUsageData";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { fetchStatsExtra } from "../lib/api";
-import { rangeToDate, groupByWeek } from "../lib/dateUtils";
+import { rangeToDate, groupByWeek, getISOWeekStart, getISOWeekLabel } from "../lib/dateUtils";
+import { useModelUsage } from "../hooks/useModelUsage";
+import { byFamily, familyCostByDate, familyCostByWeek } from "../lib/models";
+import { ChartTooltip, AXIS_TICK, GRID_STROKE } from "../components/charts/chartTheme";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyChart } from "../components/illustrations/EmptyChart";
 import { usePreferences } from "../hooks/usePreferences";
@@ -27,6 +30,13 @@ export function Daily() {
   const { summary, loading } = useUsageData(dateRange);
   const { machineId } = useMachineFilter();
   const { prefs } = usePreferences();
+  const { rows: modelRows } = useModelUsage(dateRange);
+  const families = useMemo(() => byFamily(modelRows).filter((f) => f.cost > 0), [modelRows]);
+  const dailyByFamily = useMemo(() => familyCostByDate(modelRows), [modelRows]);
+  const weeklyByFamily = useMemo(
+    () => familyCostByWeek(modelRows, (d) => getISOWeekStart(d, prefs.week_start_day), getISOWeekLabel),
+    [modelRows, prefs.week_start_day],
+  );
 
   const weeklyData = useMemo(
     () => groupByWeek(summary, prefs.week_start_day),
@@ -126,49 +136,40 @@ export function Daily() {
           action={{ label: "View install guide", href: "#deploy" }}
         />
       )}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4" style={!loading && summary.length === 0 ? { display: "none" } : {}}>
+      <div className="card p-4" style={!loading && summary.length === 0 ? { display: "none" } : {}}>
         <h3 className="mb-4 text-sm font-medium">
           {view === "daily" ? "Daily Cost by Model" : "Weekly Cost by Model"}
         </h3>
-        {view === "daily" ? (
-          <ResponsiveContainer width="100%" height={300}>
-            <AreaChart data={summary} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" />
-              <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#94a3b8" }} tickFormatter={(v: string) => v.slice(5)} />
-              <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} tickFormatter={(v: number) => `$${v}`} />
-              <Tooltip
-                contentStyle={{ backgroundColor: "#0f172a", border: "1px solid rgb(51,65,85)", borderRadius: 8, fontSize: 12 }}
-                formatter={(v: number) => [`$${v.toFixed(2)}`, ""]}
-              />
-              <Legend wrapperStyle={{ fontSize: 11 }} iconType="circle" iconSize={8} />
-              <Area type="monotone" dataKey="opus_cost" name="Opus" stackId="1" stroke="#f43f5e" fill="#f43f5e" fillOpacity={0.4} />
-              <Area type="monotone" dataKey="sonnet_cost" name="Sonnet" stackId="1" stroke="#38bdf8" fill="#38bdf8" fillOpacity={0.4} />
-              <Area type="monotone" dataKey="haiku_cost" name="Haiku" stackId="1" stroke="#34d399" fill="#34d399" fillOpacity={0.4} />
+        <ResponsiveContainer width="100%" height={300}>
+          {view === "daily" ? (
+            <AreaChart data={dailyByFamily} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
+              <XAxis dataKey="date" tick={AXIS_TICK} tickFormatter={(v: string) => v.slice(5)} axisLine={false} tickLine={false} minTickGap={12} />
+              <YAxis tick={AXIS_TICK} width={48} tickFormatter={(v: number) => `$${v}`} axisLine={false} tickLine={false} />
+              <Tooltip content={<ChartTooltip money showTotal />} />
+              <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} iconType="circle" iconSize={8} />
+              {families.map((f) => (
+                <Area key={f.family} type="monotone" dataKey={f.family} name={f.label} stackId="1" stroke={f.color} fill={f.color} fillOpacity={0.4} />
+              ))}
             </AreaChart>
-          </ResponsiveContainer>
-        ) : (
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={weeklyData} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" />
-              <XAxis dataKey="week" tick={{ fontSize: 10, fill: "#94a3b8" }} />
-              <YAxis tick={{ fontSize: 10, fill: "#94a3b8" }} tickFormatter={(v: number) => `$${v}`} />
-              <Tooltip
-                contentStyle={{ backgroundColor: "#0f172a", border: "1px solid rgb(51,65,85)", borderRadius: 8, fontSize: 12, color: "white" }}
-                formatter={(v: number) => [`$${v.toFixed(2)}`, ""]}
-                labelStyle={{ color: "#cbd5e1" }}
-              />
-              <Legend wrapperStyle={{ fontSize: 11 }} iconType="circle" iconSize={8} />
-              <Bar dataKey="opusCost" name="Opus" stackId="1" fill="#f43f5e" />
-              <Bar dataKey="sonnetCost" name="Sonnet" stackId="1" fill="#38bdf8" />
-              <Bar dataKey="haikuCost" name="Haiku" stackId="1" fill="#34d399" radius={[2, 2, 0, 0]} />
+          ) : (
+            <BarChart data={weeklyByFamily} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+              <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
+              <XAxis dataKey="week" tick={AXIS_TICK} axisLine={false} tickLine={false} />
+              <YAxis tick={AXIS_TICK} width={48} tickFormatter={(v: number) => `$${v}`} axisLine={false} tickLine={false} />
+              <Tooltip content={<ChartTooltip money showTotal />} cursor={{ fill: "rgba(148,163,184,0.06)" }} />
+              <Legend wrapperStyle={{ fontSize: 11, paddingTop: 8 }} iconType="circle" iconSize={8} />
+              {families.map((f, i) => (
+                <Bar key={f.family} dataKey={f.family} name={f.label} stackId="1" fill={f.color} radius={i === families.length - 1 ? [3, 3, 0, 0] : [0, 0, 0, 0]} />
+              ))}
             </BarChart>
-          </ResponsiveContainer>
-        )}
+          )}
+        </ResponsiveContainer>
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Top 10 days */}
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-3 text-sm font-medium">Top 10 Most Expensive Days</h3>
           <table className="w-full text-xs">
             <thead>
@@ -200,7 +201,7 @@ export function Daily() {
         </div>
 
         {/* Hour heatmap */}
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-3 text-sm font-medium">Activity by Hour</h3>
           {heatmapData.length > 0 ? (
             <div className="grid grid-cols-6 gap-1">

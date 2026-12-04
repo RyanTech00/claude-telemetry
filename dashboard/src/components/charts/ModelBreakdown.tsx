@@ -1,97 +1,53 @@
-import {
-  PieChart,
-  Pie,
-  Cell,
-  Tooltip,
-  ResponsiveContainer,
-  Legend,
-} from "recharts";
-import type { UsageSummaryRow } from "../../lib/queries";
+import { useMemo } from "react";
+import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from "recharts";
+import { byFamily, type ModelUsageRow } from "../../lib/models";
+import { ChartTooltip } from "./chartTheme";
 
-interface ModelBreakdownProps {
-  data: UsageSummaryRow[];
-}
+/** Cost split by model family — every family present in the data. */
+export function ModelBreakdown({ rows }: { rows: ModelUsageRow[] }) {
+  const families = useMemo(() => byFamily(rows).filter((f) => f.cost > 0), [rows]);
+  const total = families.reduce((s, f) => s + f.cost, 0);
 
-const COLORS: Record<string, string> = {
-  Opus: "#f43f5e",
-  Sonnet: "#38bdf8",
-  Haiku: "#34d399",
-};
-
-function CustomPieTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: Array<{ name: string; value: number; payload: { color: string } }>;
-}) {
-  if (!active || !payload?.length) return null;
-  const entry = payload[0];
   return (
-    <div className="rounded-lg border border-slate-700 bg-slate-900 p-3 shadow-xl">
-      <div className="flex items-center gap-2 text-xs">
-        <span
-          className="inline-block h-2 w-2 rounded-full"
-          style={{ backgroundColor: entry.payload.color }}
-        />
-        <span className="font-medium text-white">{entry.name}</span>
-        <span className="ml-2 font-mono text-white">
-          ${entry.value.toFixed(2)}
-        </span>
+    <div className="card flex flex-col p-5">
+      <h3 className="card-title mb-2">Model Distribution</h3>
+      <div className="relative">
+        <ResponsiveContainer width="100%" height={200}>
+          <PieChart>
+            <Pie
+              data={families}
+              cx="50%"
+              cy="50%"
+              innerRadius={62}
+              outerRadius={86}
+              paddingAngle={2}
+              dataKey="cost"
+              nameKey="label"
+              stroke="none"
+            >
+              {families.map((f) => (
+                <Cell key={f.family} fill={f.color} />
+              ))}
+            </Pie>
+            <Tooltip content={<ChartTooltip money />} />
+          </PieChart>
+        </ResponsiveContainer>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <span className="font-mono text-lg font-semibold text-white">${total.toFixed(0)}</span>
+          <span className="text-[10px] uppercase tracking-wider text-slate-500">total</span>
+        </div>
       </div>
-    </div>
-  );
-}
-
-export function ModelBreakdown({ data }: ModelBreakdownProps) {
-  const totals = data.reduce(
-    (acc, row) => ({
-      opus: acc.opus + row.opus_cost,
-      sonnet: acc.sonnet + row.sonnet_cost,
-      haiku: acc.haiku + row.haiku_cost,
-    }),
-    { opus: 0, sonnet: 0, haiku: 0 },
-  );
-
-  const pieData = [
-    { name: "Opus", value: totals.opus, color: COLORS.Opus },
-    { name: "Sonnet", value: totals.sonnet, color: COLORS.Sonnet },
-    { name: "Haiku", value: totals.haiku, color: COLORS.Haiku },
-  ].filter((d) => d.value > 0);
-
-  const total = totals.opus + totals.sonnet + totals.haiku;
-
-  return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-      <h3 className="mb-4 text-sm font-medium">Model Distribution</h3>
-      <ResponsiveContainer width="100%" height={240}>
-        <PieChart>
-          <Pie
-            data={pieData}
-            cx="50%"
-            cy="50%"
-            innerRadius={55}
-            outerRadius={80}
-            paddingAngle={2}
-            dataKey="value"
-          >
-            {pieData.map((entry) => (
-              <Cell key={entry.name} fill={entry.color} />
-            ))}
-          </Pie>
-          <Tooltip content={<CustomPieTooltip />} />
-          <Legend
-            wrapperStyle={{ fontSize: 11, color: "#cbd5e1" }}
-            iconType="circle"
-            iconSize={8}
-            formatter={(name: string) => {
-              const item = pieData.find((d) => d.name === name);
-              const pct = total > 0 && item ? ((item.value / total) * 100).toFixed(0) : "0";
-              return `${name} (${pct}%)`;
-            }}
-          />
-        </PieChart>
-      </ResponsiveContainer>
+      <ul className="mt-3 space-y-2">
+        {families.map((f) => (
+          <li key={f.family} className="flex items-center gap-2 text-xs">
+            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: f.color }} />
+            <span className="text-slate-300">{f.label}</span>
+            <span className="ml-auto font-mono text-slate-400">${f.cost.toFixed(2)}</span>
+            <span className="w-10 text-right font-mono text-slate-500">{(f.share * 100).toFixed(0)}%</span>
+          </li>
+        ))}
+        {families.length === 0 && <li className="text-xs text-slate-500">No usage in this period.</li>}
+      </ul>
     </div>
   );
 }

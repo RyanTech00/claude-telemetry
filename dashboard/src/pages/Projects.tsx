@@ -142,7 +142,7 @@ export function Projects() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {/* Horizontal bar chart */}
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-4 text-sm font-medium">Cost by Project</h3>
           <ResponsiveContainer width="100%" height={Math.max(200, projects.length * 32)}>
             <BarChart
@@ -182,7 +182,7 @@ export function Projects() {
         </div>
 
         {/* Pie chart */}
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-4 text-sm font-medium">Distribution</h3>
           <ResponsiveContainer width="100%" height={300}>
             <PieChart>
@@ -211,7 +211,7 @@ export function Projects() {
       </div>
 
       {/* Full table */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-medium">
             {filtering

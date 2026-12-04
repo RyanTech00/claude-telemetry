@@ -109,7 +109,7 @@ function CostChartWithForecast({ trends }: { trends: TrendsData }) {
   const anomalies = trends.daily_data.filter((d) => d.is_anomaly);
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <h3 className="mb-4 text-sm font-medium">Daily Cost + Forecast</h3>
       <ResponsiveContainer width="100%" height={260}>
         <AreaChart data={chartData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
@@ -146,7 +146,7 @@ function WeekComparisonCard({ comparison }: { comparison: ComparePeriodsData }) 
   const costColor = costPct > 10 ? "text-rose-400" : costPct < -10 ? "text-emerald-400" : "text-slate-300";
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <h3 className="mb-3 text-sm font-medium">Week-over-Week</h3>
       <div className="grid grid-cols-3 gap-4 text-xs">
         <div />
@@ -227,7 +227,7 @@ function AnomaliesTable({ trends }: { trends: TrendsData }) {
   if (anomalies.length === 0) return null;
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <h3 className="mb-3 text-sm font-medium">Anomalies Detected</h3>
       <table className="w-full text-xs">
         <thead>
@@ -269,7 +269,7 @@ function McpHint() {
   ];
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <p className="text-xs text-slate-400 mb-2">Want deeper analysis? Ask Claude in Claude Code:</p>
       <div className="space-y-1">
         {examples.map((ex) => (
@@ -444,7 +444,7 @@ export function Insights() {
 
       {/* Rate limit progress bars */}
       {weeklyRates.length > 0 && (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-2 text-sm font-medium">Weekly Rate Estimate</h3>
           <div className="space-y-2">
             {weeklyRates.slice(0, 4).map((w) => (
