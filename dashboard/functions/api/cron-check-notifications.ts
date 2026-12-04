@@ -158,6 +158,13 @@ async function subscriptionAlerts(env: Env, now = new Date()): Promise<Alert[]> 
   }];
 }
 
+/**
+ * Claude sometimes gives free limit resets. Whether you have one is only shown
+ * to Claude's own apps, so the alert reminds you to check instead of saying so.
+ */
+export const RESET_TIP =
+  "Tip: Claude sometimes gives free limit resets. If you have one, the Claude app shows it under **Settings → Usage**, ready to use.";
+
 async function checkAlerts(env: Env, user: UserRow, release: Release | null): Promise<Alert[]> {
   const alerts: Alert[] = [];
   const types = user.notifications?.types || {};
@@ -206,7 +213,7 @@ async function checkAlerts(env: Env, user: UserRow, release: Release | null): Pr
         alerts.push({
           type: "rate_limit_5h",
           title: "Rate Limit Warning",
-          description: `5-hour rate limit at **${r.window_5h_percent.toFixed(1)}%**`,
+          description: `5-hour rate limit at **${r.window_5h_percent.toFixed(1)}%**\n\n${RESET_TIP}`,
           fields: [
             { name: "Window", value: "5-hour", inline: true },
             { name: "Usage", value: `${r.window_5h_percent.toFixed(1)}%`, inline: true },
@@ -220,7 +227,7 @@ async function checkAlerts(env: Env, user: UserRow, release: Release | null): Pr
         alerts.push({
           type: "rate_limit_1w",
           title: "Rate Limit Warning",
-          description: `Weekly rate limit at **${r.window_1w_percent.toFixed(1)}%**`,
+          description: `Weekly rate limit at **${r.window_1w_percent.toFixed(1)}%**\n\n${RESET_TIP}`,
           fields: [
             { name: "Window", value: "Weekly", inline: true },
             { name: "Usage", value: `${r.window_1w_percent.toFixed(1)}%`, inline: true },
