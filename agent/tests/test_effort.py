@@ -127,3 +127,33 @@ class TestCollectEffortUsage:
 
     def test_missing_projects_dir(self, tmp_path: Path) -> None:
         assert collect_effort_usage(tmp_path / "nope") == []
+
+
+class TestSinceFromLastSync:
+    def test_none(self):
+        from claude_telemetry.effort import since_from_last_sync
+        assert since_from_last_sync(None) is None
+        assert since_from_last_sync("garbage") is None
+
+    def test_uses_local_date_minus_one_day(self, monkeypatch):
+        # A sync at 02:00 UTC is still the previous evening in UTC-5: the cutoff must
+        # not jump ahead to the UTC date (that skipped the rest of the local day).
+        import time
+        from claude_telemetry.effort import since_from_last_sync
+        monkeypatch.setenv("TZ", "EST+5")
+        if not hasattr(time, "tzset"):
+            import pytest
+            pytest.skip("time.tzset not available on this platform")
+        time.tzset()
+        try:
+            assert since_from_last_sync("2026-12-04T02:00:00+00:00") == "2026-12-02"
+        finally:
+            monkeypatch.delenv("TZ")
+            time.tzset()
+
+    def test_matches_local_conversion(self):
+        from datetime import datetime, timedelta
+        from claude_telemetry.effort import since_from_last_sync
+        for ts in ("2026-12-04T02:00:00+00:00", "2026-12-04T23:30:00Z", "2026-06-30T12:00:00+00:00"):
+            local = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone().date()
+            assert since_from_last_sync(ts) == (local - timedelta(days=1)).isoformat()

@@ -27,7 +27,7 @@ from .config import (
     save_config,
 )
 from .collector import collect_daily_usage, collect_session_usage, collect_rate_limits, collect_blocks_usage
-from .effort import collect_effort_usage
+from .effort import collect_effort_usage, since_from_last_sync
 from .extras import read_stats_cache, read_history_index
 
 
@@ -454,7 +454,7 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
     click.echo("\n  Collecting effort usage...", nl=False)
     claude_dir = Path(config.get("claude_data_dir", str(Path.home() / ".claude")))
     last_effort = None if force else config.get("last_sync", {}).get("effort_usage")
-    effort = collect_effort_usage(claude_dir, since=last_effort[:10] if last_effort else None)
+    effort = collect_effort_usage(claude_dir, since=since_from_last_sync(last_effort))
     click.echo(f" {len(effort)} records")
     if verbose:
         for e in effort[:5]:
@@ -627,6 +627,37 @@ def uninstall(yes: bool) -> None:
     )
 
 
+def _load_claude_settings(settings_path: Path) -> dict:
+    """Read ~/.claude/settings.json, refusing to continue if it cannot be parsed.
+
+    Silently starting from {} here would wipe every other setting the user has.
+    """
+    if not settings_path.exists():
+        return {}
+    raw = settings_path.read_text(encoding="utf-8")
+    if not raw.strip():
+        return {}
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as e:
+        raise click.ClickException(
+            f"{settings_path} is not valid JSON ({e}). Fix it first - it was left untouched."
+        )
+    if not isinstance(data, dict):
+        raise click.ClickException(f"{settings_path} is not a JSON object - left untouched.")
+    return data
+
+
+def _write_claude_settings(settings_path: Path, settings: dict) -> None:
+    """Write settings.json atomically, keeping a .bak of the previous version."""
+    settings_path.parent.mkdir(parents=True, exist_ok=True)
+    if settings_path.exists():
+        settings_path.with_suffix(".json.bak").write_bytes(settings_path.read_bytes())
+    tmp = settings_path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    tmp.replace(settings_path)
+
+
 def _setup_statusline_internal() -> None:
     """Internal: configure statusline (no user output)."""
     claude_dir = Path.home() / ".claude"
@@ -651,12 +682,7 @@ def _setup_statusline_internal() -> None:
         script_path.chmod(0o755)
 
     settings_path = claude_dir / "settings.json"
-    settings: dict = {}
-    if settings_path.exists():
-        try:
-            settings = json.loads(settings_path.read_text())
-        except Exception:
-            pass
+    settings = _load_claude_settings(settings_path)
 
     # statusLine is a top-level key (NOT inside hooks)
     settings["statusLine"] = {
@@ -671,47 +697,42 @@ def _setup_statusline_internal() -> None:
         if not settings["hooks"]:
             del settings["hooks"]
 
-    settings_path.write_text(json.dumps(settings, indent=2))
+    _write_claude_settings(settings_path, settings)
 
 
 def _setup_hooks_internal() -> None:
-    """Internal: configure hooks (no user output)."""
+    """Internal: configure hooks (no user output).
+
+    Installs a direct Python command on SessionEnd + Stop (see hooks_config), keeps
+    hooks from other tools, and refuses to touch a settings.json it cannot parse.
+    """
+    from .hooks_config import build_hook_command, legacy_scripts, merge_hooks
+
     claude_dir = Path.home() / ".claude"
     claude_dir.mkdir(parents=True, exist_ok=True)
-    system = platform.system()
 
     python_path = sys.executable
-    if system == "Windows":
+    if platform.system() == "Windows":
         pythonw = Path(sys.executable).parent / "pythonw.exe"
         if pythonw.exists():
-            python_path = str(pythonw)
-
-    if system == "Windows":
-        script_path = claude_dir / "hook-session-sync.ps1"
-        script_path.write_text(textwrap.dedent(f"""\
-            Start-Process -FilePath "{python_path}" -ArgumentList "-m","claude_telemetry.hook_sync" -WindowStyle Hidden
-        """))
-    else:
-        script_path = claude_dir / "hook-session-sync.sh"
-        script_path.write_text(textwrap.dedent(f"""\
-            #!/bin/bash
-            nohup "{python_path}" -m claude_telemetry.hook_sync > /dev/null 2>&1 &
-            disown
-        """))
-        script_path.chmod(0o755)
+            python_path = str(pythonw)  # no console window flashes
 
     settings_path = claude_dir / "settings.json"
-    settings: dict = {}
-    if settings_path.exists():
+    settings = _load_claude_settings(settings_path)
+
+    try:
+        updated = merge_hooks(settings, build_hook_command(python_path))
+    except ValueError as e:
+        raise click.ClickException(f"{e} - left untouched.")
+
+    _write_claude_settings(settings_path, updated)
+
+    # Old wrapper scripts are no longer referenced.
+    for script in legacy_scripts(claude_dir):
         try:
-            settings = json.loads(settings_path.read_text())
-        except Exception:
+            script.unlink()
+        except OSError:
             pass
-    settings.setdefault("hooks", {})
-    hook_entry = {"hooks": [{"type": "command", "command": str(script_path)}]}
-    settings["hooks"]["SessionEnd"] = [hook_entry]
-    settings["hooks"]["Stop"] = [hook_entry]
-    settings_path.write_text(json.dumps(settings, indent=2))
 
 
 def _setup_mcp_internal() -> None:
@@ -762,28 +783,18 @@ def hook_status() -> None:
     claude_dir = Path.home() / ".claude"
     settings_path = claude_dir / "settings.json"
 
-    # Check if hooks are configured in settings.json
-    session_end_ok = False
-    stop_ok = False
+    from .hooks_config import hook_state
+
+    state: dict = {"SessionEnd": None, "Stop": None}
     if settings_path.exists():
         try:
-            settings = json.loads(settings_path.read_text())
-            hooks = settings.get("hooks", {})
-            for event_name, entries in [("SessionEnd", hooks.get("SessionEnd", [])), ("Stop", hooks.get("Stop", []))]:
-                for entry in entries:
-                    # Check nested hooks format
-                    inner = entry.get("hooks", [entry])
-                    for h in inner:
-                        if "hook-session-sync" in h.get("command", ""):
-                            if event_name == "SessionEnd":
-                                session_end_ok = True
-                            else:
-                                stop_ok = True
-        except Exception:
-            pass
+            state = hook_state(json.loads(settings_path.read_text(encoding="utf-8")))
+        except Exception as e:
+            click.echo(f"Could not read {settings_path}: {e}")
 
-    click.echo(f"SessionEnd hook:  {'YES' if session_end_ok else 'NO'}")
-    click.echo(f"Stop hook:        {'YES' if stop_ok else 'NO'}")
+    labels = {"current": "YES", "legacy": "YES (legacy script - run 'cc-telemetry setup-hooks' to upgrade)", None: "NO"}
+    click.echo(f"SessionEnd hook:  {labels[state['SessionEnd']]}")
+    click.echo(f"Stop hook:        {labels[state['Stop']]}")
 
     # Check lock file for last sync time
     lock_file = CONFIG_DIR / ".hook_lock"
@@ -805,7 +816,7 @@ def hook_status() -> None:
     # Show recent log entries
     log_file = CONFIG_DIR / "logs" / "hooks.log"
     if log_file.exists():
-        lines = log_file.read_text().strip().splitlines()
+        lines = log_file.read_text(encoding="utf-8", errors="replace").strip().splitlines()
         recent = lines[-5:] if len(lines) > 5 else lines
         click.echo(f"\nRecent log ({log_file}):")
         for line in recent:
@@ -896,7 +907,7 @@ def doctor() -> None:
     statusline_ok = False
     if settings_path.exists():
         try:
-            s = json.loads(settings_path.read_text())
+            s = json.loads(settings_path.read_text(encoding="utf-8"))
             statusline_ok = "statusLine" in s
         except Exception:
             pass
@@ -905,15 +916,17 @@ def doctor() -> None:
 
     # 6. Hooks
     hooks_ok = False
+    hooks_legacy = False
     if settings_path.exists():
         try:
-            s = json.loads(settings_path.read_text())
-            hooks = s.get("hooks", {})
-            hooks_ok = "SessionEnd" in hooks and "Stop" in hooks
+            from .hooks_config import hook_state
+            st = hook_state(json.loads(settings_path.read_text(encoding="utf-8")))
+            hooks_ok = st["SessionEnd"] is not None and st["Stop"] is not None
+            hooks_legacy = "legacy" in st.values()
         except Exception:
             pass
     _check("Hooks configured", hooks_ok,
-           "SessionEnd + Stop" if hooks_ok else "",
+           ("SessionEnd + Stop" + (" (legacy script)" if hooks_legacy else "")) if hooks_ok else "",
            "Run: cc-telemetry setup-hooks")
 
     # 7. MCP server

@@ -12,7 +12,7 @@ Transport: stdio (default for Claude Code)
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -28,6 +28,19 @@ def _get_client() -> Any:
 
     config = load_config()
     return create_client(config["supabase_url"], config["supabase_service_key"])
+
+
+def _fmt_local_ts(value: Any) -> str | None:
+    """ISO-8601 timestamp -> local 'YYYY-MM-DD HH:MM:SS' (None if missing/invalid)."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone()
+    return dt.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def _fmt(val: Any) -> str:
@@ -107,7 +120,10 @@ def get_weekly_usage(weeks: int = 4, machine_id: str | None = None) -> str:
     result = client.rpc("get_weekly_rate_estimate", params).execute()
     rows = result.data or []
 
-    # Limit to requested weeks
+    # Most recent first. Sorted here because the SQL function's ORDER BY was a
+    # no-op before migration 007 (it named a PL/pgSQL OUT variable), which made
+    # the current week fall outside rows[:weeks].
+    rows.sort(key=lambda r: str(r.get("week_start") or ""), reverse=True)
     rows = rows[:weeks]
 
     if not rows:
@@ -228,20 +244,22 @@ def get_machines() -> str:
         "p_end_date": date.today().isoformat(),
     }).execute()
     rows = result.data or []
+    rows.sort(key=lambda r: float(r.get("total_cost") or 0), reverse=True)
 
     if not rows:
         return "No machines registered. Deploy an agent first."
 
     lines = [f"{len(rows)} machine(s)\n"]
-    lines.append(f"{'Name':<20} {'Cost':>10} {'Tokens':>14} {'Days':>5} {'Last Active':<12} {'Top Project'}")
-    lines.append("-" * 80)
+    lines.append(f"{'Name':<20} {'Cost':>10} {'Tokens':>14} {'Days':>5} {'Last Sync':<19} {'Top Project'}")
+    lines.append("-" * 88)
     for r in rows:
+        last = _fmt_local_ts(r.get("last_sync_at")) or str(r.get("last_activity") or "—")
         lines.append(
             f"{(r.get('machine_name') or '?'):<20} "
             f"${float(r.get('total_cost', 0) or 0):>9,.2f} "
             f"{int(r.get('total_tokens', 0) or 0):>13,} "
             f"{r.get('days_active', 0):>5} "
-            f"{str(r.get('last_activity', '—')):<12} "
+            f"{last:<19} "
             f"{r.get('top_project') or '—'}"
         )
 
@@ -270,6 +288,7 @@ def get_projects(days: int = 30, limit: int = 10, machine_id: str | None = None)
 
     result = client.rpc("get_project_costs", params).execute()
     rows = result.data or []
+    rows.sort(key=lambda r: float(r.get("total_cost") or 0), reverse=True)
     rows = rows[:limit]
 
     if not rows:
