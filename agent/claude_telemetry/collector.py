@@ -139,11 +139,22 @@ def collect_session_usage() -> list[SessionUsage]:
     return results
 
 
-def collect_rate_limits(claude_dir: str | Path | None = None, **_ignored: object) -> list[RateLimit] | None:
-    """Latest 5-hour / weekly usage from ~/.claude/statusline.jsonl (written by our
-    status line). Returns None when there is no data yet."""
+def collect_rate_limits(
+    claude_dir: str | Path | None = None,
+    plan_usage: bool = True,
+    **_ignored: object,
+) -> list[RateLimit] | None:
+    """Current plan limits. First from the same source as the Claude app (needs a
+    Claude Code login, see plan_usage.py), else the last reading our status line
+    wrote to ~/.claude/statusline.jsonl. None when there is no data."""
     from .statusline import latest_rate_limits
 
+    if plan_usage:
+        from .plan_usage import read_plan_usage
+
+        current = read_plan_usage()
+        if current:
+            return [RateLimit(**current)]
     rows = latest_rate_limits(Path(claude_dir) if claude_dir else None)
     if not rows:
         return None

@@ -57,6 +57,11 @@ class RateLimit:
     window_1w_percent: float | None = None
     session_cost_usd: float | None = None
     session_duration_seconds: int | None = None
+    # From the Claude app's usage source (plan_usage.py); None from the status line.
+    source: str | None = None
+    five_hour_resets_at: str | None = None
+    seven_day_resets_at: str | None = None
+    details: dict | None = None
 
 
 @dataclass

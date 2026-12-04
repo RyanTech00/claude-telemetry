@@ -434,15 +434,17 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
             for err in result.errors:
                 click.echo(f"  ERROR: {err}", err=True)
 
-    # Rate limits (from the status line log)
-    click.echo("\n  Reading rate limits...", nl=False)
-    rate_data = collect_rate_limits(claude_dir)
+    # Plan limits (Claude's usage source, else the status line log)
+    click.echo("\n  Reading plan limits...", nl=False)
+    rate_data = collect_rate_limits(claude_dir, plan_usage=config.get("features", {}).get("plan_usage", True))
     if rate_data:
-        click.echo(f" {len(rate_data)} records")
+        rl = rate_data[0]
+        origin = "from Claude" if rl.source == "claude" else "from the status line"
+        click.echo(f" 5h {rl.window_5h_percent}% · week {rl.window_1w_percent}% ({origin})")
         result = sync_rate_limits(rate_data, machine_id, client)
         click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
     else:
-        click.echo(" none yet (run 'cc-telemetry setup-statusline')")
+        click.echo(" none (log in to Claude Code with `claude` and /login, or run 'cc-telemetry setup-statusline')")
 
     # Stats extra
     click.echo("\n  Reading stats cache...", nl=False)
@@ -841,11 +843,18 @@ def doctor() -> None:
     _check("ccusage", ccu == CCUSAGE_VERSION, ccu or "",
            f"Not installed yet (needs {CCUSAGE_VERSION}). Run: cc-telemetry sync")
 
-    # 2. Rate limits (status line log)
+    # 2. Plan limits: Claude's usage source first, else the status line log
+    from .plan_usage import read_plan_usage
     from .statusline import latest_rate_limits, log_path
-    rl = latest_rate_limits()
-    _check("Rate limits", bool(rl), f"last seen {rl[0]['timestamp'][:16].replace('T', ' ')} UTC" if rl else "",
-           f"No data in {log_path()}. Run: cc-telemetry setup-statusline")
+    current = read_plan_usage()
+    if current:
+        _check("Plan limits", True,
+               f"from Claude: 5h {current['window_5h_percent']}% · week {current['window_1w_percent']}%")
+    else:
+        rl = latest_rate_limits()
+        _check("Plan limits", bool(rl),
+               f"status line only, last seen {rl[0]['timestamp'][:16].replace('T', ' ')} UTC" if rl else "",
+               f"No Claude Code login and no data in {log_path()}. Run `claude`, then /login")
 
     # 3. Config
     config_ok = False

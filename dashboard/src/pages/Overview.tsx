@@ -11,7 +11,8 @@ import { useUsageData } from "../hooks/useUsageData";
 import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { fetchRateLimits } from "../lib/api";
-import { ago, rateLimitView, type RateLimitView } from "../lib/rateLimits";
+import { rateLimitView, type RateLimitView } from "../lib/rateLimits";
+import { PlanLimits } from "../components/PlanLimits";
 import { rangeToDate, formatTokens } from "../lib/dateUtils";
 import { useModelUsage } from "../hooks/useModelUsage";
 import { byFamily, byModel } from "../lib/models";
@@ -126,24 +127,23 @@ export function Overview() {
         />
       </div>
 
-      {/* Plan savings + rate limits */}
+      {/* Plan limits (as in the Claude app) + plan savings */}
       {(() => {
         // Wait for usage data, otherwise it briefly shows "$200 · 0% over".
         const hasPlan = prefs.plan_cost != null && prefs.plan_cost > 0 && daysActive > 0;
         // Shown even when stale, so an old number is never mistaken for a current one.
-        const limits: Array<[string, number | null]> = rateLimits?.updatedAt
-          ? [
-              ["Rate limit · 5h window", rateLimits.fiveHour],
-              ["Rate limit · weekly", rateLimits.weekly],
-            ]
-          : [];
-        const seen = rateLimits?.updatedAt ? ago(rateLimits.updatedAt) : "";
-        if (!hasPlan && limits.length === 0) return null;
+        const hasLimits = !!rateLimits?.updatedAt;
+        if (!hasPlan && !hasLimits) return null;
         const apiEquiv = daysActive > 0 ? (totalCost / daysActive) * 30 : totalCost;
         const savings = apiEquiv - (prefs.plan_cost ?? 0);
         const savingsPct = apiEquiv > 0 ? (savings / apiEquiv) * 100 : 0;
         return (
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 lg:grid-cols-3">
+            {hasLimits && rateLimits && (
+              <div className={hasPlan ? "lg:col-span-2" : "lg:col-span-3"}>
+                <PlanLimits view={rateLimits} showLink />
+              </div>
+            )}
             {hasPlan && (
               <MetricCard
                 label="Plan Savings"
@@ -155,36 +155,6 @@ export function Overview() {
                 accent="emerald"
               />
             )}
-            {limits.map(([label, v]) => {
-              if (v == null) {
-                return (
-                  <div key={label} className="card flex flex-col justify-between p-4">
-                    <div className="flex items-baseline justify-between">
-                      <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">{label}</p>
-                      <p className="font-mono text-2xl font-semibold tabular-nums text-slate-600">—</p>
-                    </div>
-                    <p className="mt-3 text-[11px] text-slate-500">
-                      No reading in the current window (last one {seen}). Limits are recorded while Claude Code runs in a terminal.
-                    </p>
-                  </div>
-                );
-              }
-              const pct = Math.min(100, v);
-              const tone =
-                pct > 80 ? "from-rose-500 to-rose-400" : pct > 50 ? "from-amber-500 to-amber-400" : "from-emerald-500 to-emerald-400";
-              return (
-                <div key={label} className="card flex flex-col justify-between p-4">
-                  <div className="flex items-baseline justify-between">
-                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">{label}</p>
-                    <p className="font-mono text-2xl font-semibold tabular-nums text-white">{v.toFixed(1)}%</p>
-                  </div>
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/[0.06]">
-                    <div className={`h-2 rounded-full bg-gradient-to-r ${tone} transition-all`} style={{ width: `${pct}%` }} />
-                  </div>
-                  <p className="mt-2 text-[11px] text-slate-500">Updated {seen}</p>
-                </div>
-              );
-            })}
           </div>
         );
       })()}

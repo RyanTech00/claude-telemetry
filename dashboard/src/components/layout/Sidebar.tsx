@@ -10,6 +10,7 @@ import {
   IconRocket,
   IconSettings,
   IconTimer,
+  IconActivity,
 } from "../icons";
 
 interface SidebarProps {
@@ -27,6 +28,7 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
       { id: "overview", label: "Overview", icon: IconOverview },
       { id: "daily", label: "Daily", icon: IconCalendar },
       { id: "blocks", label: "Blocks", icon: IconTimer },
+      { id: "limits", label: "Limits", icon: IconActivity },
       { id: "projects", label: "Projects", icon: IconFolder },
       { id: "models", label: "Models", icon: IconChip },
       { id: "sessions", label: "Sessions", icon: IconList },

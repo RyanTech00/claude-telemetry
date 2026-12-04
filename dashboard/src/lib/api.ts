@@ -177,10 +177,11 @@ export async function fetchStatsExtra(machineId?: string) {
   });
 }
 
-export async function fetchRateLimits(machineId?: string, limit?: string) {
+export async function fetchRateLimits(machineId?: string, limit?: string, since?: string) {
   return fetchJson("rate-limits", {
     machine_id: machineId,
     limit,
+    since,
   });
 }
 

@@ -214,26 +214,31 @@ def sync_rate_limits(
     errors: list[str] = []
     upserted = 0
 
+    base_keys = ("window_5h_percent", "window_1w_percent", "session_cost_usd", "session_duration_seconds")
+    # Columns added in migration 008 (only sent when there is something to send).
+    new_keys = ("source", "five_hour_resets_at", "seven_day_resets_at", "details")
     rows = []
     for record in records:
-        rows.append({
-            "machine_id": machine_id,
-            "timestamp": record.timestamp,
-            "window_5h_percent": record.window_5h_percent,
-            "window_1w_percent": record.window_1w_percent,
-            "session_cost_usd": record.session_cost_usd,
-            "session_duration_seconds": record.session_duration_seconds,
-        })
+        row = {"machine_id": machine_id, "timestamp": record.timestamp}
+        row.update({k: getattr(record, k) for k in base_keys})
+        row.update({k: getattr(record, k) for k in new_keys if getattr(record, k) is not None})
+        rows.append(row)
 
     if rows:
         try:
-            client.table("rate_limits").upsert(
-                rows,
-                on_conflict="machine_id,timestamp",
-            ).execute()
+            client.table("rate_limits").upsert(rows, on_conflict="machine_id,timestamp").execute()
             upserted = len(rows)
         except Exception as e:
-            errors.append(f"rate_limits batch: {e}")
+            if any(k in r for r in rows for k in new_keys) and ("column" in str(e) or "PGRST204" in str(e)):
+                # Database without migration 008 yet: send what it can store.
+                try:
+                    plain = [{k: v for k, v in r.items() if k not in new_keys} for r in rows]
+                    client.table("rate_limits").upsert(plain, on_conflict="machine_id,timestamp").execute()
+                    upserted = len(plain)
+                except Exception as e2:
+                    errors.append(f"rate_limits batch: {e2}")
+            else:
+                errors.append(f"rate_limits batch: {e}")
 
     elapsed = int((time.monotonic() - start) * 1000)
 
