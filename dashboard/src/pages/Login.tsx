@@ -26,12 +26,12 @@ export function Login() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 p-4">
+    <div className="app-backdrop flex min-h-screen items-center justify-center p-4">
       <div className="w-full max-w-sm space-y-6">
         {/* Logo */}
         <div className="flex flex-col items-center gap-3">
           <img src="/favicon.svg" alt="Logo" className="h-12 w-12" />
-          <h1 className="text-xl font-semibold text-white">Claude Tracker</h1>
+          <h1 className="text-xl font-semibold text-white">Claude Telemetry</h1>
           <p className="text-xs text-slate-500">
             Centralized token usage tracking
           </p>
@@ -61,7 +61,7 @@ export function Login() {
         ) : (
           /* Login form */
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-5 space-y-4">
+            <div className="card p-5 space-y-4">
               <div>
                 <label
                   htmlFor="email"

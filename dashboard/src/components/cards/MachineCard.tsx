@@ -28,7 +28,7 @@ export function MachineCard({
     ? getStatusDisplay(lastSync, undefined, syncIntervalMinutes)
     : { color: "bg-slate-600", label: lastActivityDate ? "Unknown" : "Never synced" };
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <div className="flex items-center justify-between">
         <h3 className="font-medium text-sm">{name}</h3>
         <span className="flex items-center gap-1.5" title={badge.label}>

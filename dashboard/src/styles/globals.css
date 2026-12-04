@@ -3,17 +3,122 @@
 @tailwind utilities;
 
 @layer base {
+  /* Neutral palette (RGB channels). Dark is the default. */
+  :root {
+    --c-white: 255 255 255;
+    --slate-50: 248 250 252;
+    --slate-100: 241 245 249;
+    --slate-200: 226 232 240;
+    --slate-300: 203 213 225;
+    --slate-400: 148 163 184;
+    --slate-500: 100 116 139;
+    --slate-600: 71 85 105;
+    --slate-700: 51 65 85;
+    --slate-800: 30 41 59;
+    --slate-900: 15 23 42;
+    --slate-950: 2 6 23;
+    --app-bg: 2 6 23;
+    color-scheme: dark;
+  }
+
+  /* Light theme: the same classes, with the neutral scale inverted. */
+  html.light {
+    --c-white: 15 23 42;
+    --slate-50: 2 6 23;
+    --slate-100: 15 23 42;
+    --slate-200: 30 41 59;
+    --slate-300: 51 65 85;
+    --slate-400: 71 85 105;
+    --slate-500: 100 116 139;
+    --slate-600: 148 163 184;
+    --slate-700: 203 213 225;
+    --slate-800: 226 232 240;
+    --slate-900: 241 245 249;
+    --slate-950: 248 250 252;
+    --app-bg: 244 246 250;
+    color-scheme: light;
+  }
+
   body {
     @apply bg-slate-950 text-slate-200 font-sans;
+    font-feature-settings: "cv11", "ss01";
   }
 
   select {
-    background-color: rgb(30 41 59);
-    color: white;
+    background-color: rgb(var(--slate-800));
+    color: rgb(var(--c-white));
   }
 
   select option {
-    background-color: rgb(30 41 59);
-    color: white;
+    background-color: rgb(var(--slate-800));
+    color: rgb(var(--c-white));
+  }
+
+  /* Thin, unobtrusive scrollbars on the dark theme */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.18) transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid rgba(56, 189, 248, 0.6);
+    outline-offset: 2px;
   }
 }
+
+@layer components {
+  /* Soft glow behind the app (very low contrast, fixed so it does not scroll) */
+  .app-backdrop {
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgba(139, 92, 246, 0.08), transparent 60%),
+      radial-gradient(900px 500px at 10% -20%, rgba(56, 189, 248, 0.07), transparent 60%),
+      rgb(var(--app-bg));
+  }
+
+  /* The one surface used by every panel: cards, charts, tables. */
+  .card {
+    @apply rounded-2xl border border-white/[0.07] bg-gradient-to-b from-white/[0.04] to-white/[0.015];
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.04),
+      0 1px 2px 0 rgba(0, 0, 0, 0.3);
+    transition: border-color 150ms ease;
+  }
+  .card:hover {
+    @apply border-white/[0.11];
+  }
+
+  .card-title {
+    @apply text-sm font-semibold tracking-tight text-slate-100;
+  }
+}
+
+/* ---- Light theme adjustments -------------------------------------------- */
+  html.light .card {
+    background: #fff;
+    border-color: rgb(15 23 42 / 0.08);
+    box-shadow:
+      0 1px 2px 0 rgb(15 23 42 / 0.04),
+      0 4px 16px -8px rgb(15 23 42 / 0.08);
+  }
+  html.light .card:hover {
+    border-color: rgb(15 23 42 / 0.14);
+  }
+  html.light .app-backdrop {
+    background:
+      radial-gradient(1200px 600px at 85% -10%, rgba(139, 92, 246, 0.07), transparent 60%),
+      radial-gradient(900px 500px at 10% -20%, rgba(56, 189, 248, 0.08), transparent 60%),
+      rgb(var(--app-bg));
+  }
+
+  /* Text on solid accent fills stays white in both themes. */
+  html.light :is(.bg-sky-500, .bg-sky-600, .bg-rose-500, .bg-rose-500\/90, .bg-emerald-500, .bg-violet-500, .from-sky-500).text-white,
+  html.light :is(.bg-sky-500, .bg-sky-600).text-white * {
+    color: #fff;
+  }
+  /* Light accent text (-300/-400) is too faint on white: use the -600 shade. */
+  html.light .text-sky-300, html.light .text-sky-400 { color: rgb(2 132 199); }
+  html.light .text-emerald-300, html.light .text-emerald-400 { color: rgb(5 150 105); }
+  html.light .text-rose-300, html.light .text-rose-400 { color: rgb(225 29 72); }
+  html.light .text-amber-300, html.light .text-amber-400 { color: rgb(217 119 6); }
+  html.light .text-violet-300, html.light .text-violet-400 { color: rgb(124 58 237); }
+  html.light .text-orange-400 { color: rgb(234 88 12); }

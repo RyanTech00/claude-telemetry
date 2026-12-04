@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchEffortBreakdown, type EffortBreakdownRow } from "../../lib/api";
 import { useMachineFilter } from "../../hooks/useMachineFilter";
+import { modelLabel } from "../../lib/models";
 
 const EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "unknown"];
 const EFFORT_COLORS: Record<string, string> = {
@@ -19,7 +20,7 @@ const effortRank = (e: string) => {
   return i === -1 ? EFFORT_ORDER.length : i;
 };
 const effortColor = (e: string) => EFFORT_COLORS[e] ?? "#a78bfa";
-const shortModel = (m: string) => m.replace(/^claude-/, "");
+const shortModel = (m: string) => modelLabel(m);
 
 function fmtTokens(n: number): string {
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
@@ -92,7 +93,7 @@ export function EffortBreakdown({ dateRange }: { dateRange: { start: string; end
   const machineName = (id: string) => machines.find((m) => m.id === id)?.name ?? id.slice(0, 8);
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <div className="mb-4 flex items-center justify-between">
         <h3 className="text-sm font-medium">Reasoning Effort</h3>
         <div className="flex overflow-hidden rounded-lg border border-white/[0.08] text-xs">

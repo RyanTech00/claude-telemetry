@@ -12,6 +12,9 @@ import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { fetchRateLimits } from "../lib/api";
 import { rangeToDate, formatTokens } from "../lib/dateUtils";
+import { useModelUsage } from "../hooks/useModelUsage";
+import { byFamily, byModel } from "../lib/models";
+import { IconActivity, IconCalendar, IconChip, IconDollar, IconFolder, IconLayers, IconPiggy } from "../components/icons";
 
 export function Overview() {
   const [range, setRange] = useState("30d");
@@ -46,8 +49,9 @@ export function Overview() {
   const topProject = projects.length > 0 ? projects[0].project : "—";
   const machineCount = machines.length;
 
-  const opusCost = summary.reduce((s, r) => s + r.opus_cost, 0);
-  const opusPct = totalCost > 0 ? ((opusCost / totalCost) * 100).toFixed(0) : "0";
+  const { rows: modelRows } = useModelUsage(dateRange);
+  const topFamily = byFamily(modelRows)[0];
+  const topModel = byModel(modelRows)[0];
 
   if (error) {
     return (
@@ -87,88 +91,101 @@ export function Overview() {
           label="Total Cost"
           value={`$${totalCost.toFixed(2)}`}
           sub={`${range} period`}
+          icon={<IconDollar size={14} />}
+          accent="sky"
         />
         <MetricCard
           label="Avg Daily"
           value={`$${avgDaily.toFixed(2)}`}
           sub={`${daysActive} active days`}
+          icon={<IconActivity size={14} />}
+          accent="violet"
         />
         <MetricCard
           label="Total Tokens"
           value={formatTokens(totalTokens)}
           sub="all models"
+          icon={<IconLayers size={14} />}
+          accent="emerald"
         />
         <MetricCard
           label="Days Active"
           value={String(daysActive)}
           sub={`of ${range.replace("d", "")} days`}
+          icon={<IconCalendar size={14} />}
+          accent="amber"
         />
         <MetricCard
           label="Top Project"
-          value={topProject.length > 15 ? topProject.slice(0, 15) + "..." : topProject}
+          value={topProject}
+          textValue
           sub={projects.length > 0 ? `$${projects[0].total_cost.toFixed(2)}` : ""}
+          icon={<IconFolder size={14} />}
+          accent="slate"
         />
         <MetricCard
-          label="Opus %"
-          value={`${opusPct}%`}
-          sub={`$${opusCost.toFixed(2)}`}
+          label="Top Model"
+          value={topModel ? topModel.label : "—"}
+          textValue
+          sub={topFamily ? `${topFamily.label} family · ${(topFamily.share * 100).toFixed(0)}% of cost` : ""}
+          icon={<IconChip size={14} />}
+          accent="rose"
         />
-        {prefs.plan_cost != null && prefs.plan_cost > 0 && (() => {
-          const apiEquiv = daysActive > 0 ? (totalCost / daysActive) * 30 : totalCost;
-          const savings = apiEquiv - prefs.plan_cost;
-          const savingsPct = apiEquiv > 0 ? (savings / apiEquiv) * 100 : 0;
-          return (
-            <MetricCard
-              label="Plan Savings"
-              value={`$${Math.abs(savings).toFixed(0)}`}
-              sub={`Plan: $${prefs.plan_cost}/mo | API: $${apiEquiv.toFixed(0)} | ${savingsPct > 0 ? "Saving" : "Over"} ${Math.abs(savingsPct).toFixed(0)}%`}
-              trend={savings > 0 ? `${savingsPct.toFixed(0)}% saved` : `${Math.abs(savingsPct).toFixed(0)}% over`}
-              trendUp={savings > 0}
-            />
-          );
-        })()}
       </div>
 
-      {/* Rate limit bars */}
-      {rateLimits && (rateLimits.window_5h_percent != null || rateLimits.window_1w_percent != null) && (
-        <div className="grid grid-cols-2 gap-4">
-          {rateLimits.window_5h_percent != null && (
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-              <p className="text-xs font-medium text-slate-400 mb-2">Rate Limit (5h)</p>
-              <div className="h-3 rounded-full bg-white/[0.04]">
-                <div
-                  className={`h-3 rounded-full transition-all ${
-                    rateLimits.window_5h_percent > 80 ? "bg-rose-500" : rateLimits.window_5h_percent > 50 ? "bg-amber-500" : "bg-emerald-500"
-                  }`}
-                  style={{ width: `${Math.min(100, rateLimits.window_5h_percent)}%` }}
-                />
-              </div>
-              <p className="mt-1 text-xs font-mono text-slate-400">{rateLimits.window_5h_percent.toFixed(1)}%</p>
-            </div>
-          )}
-          {rateLimits.window_1w_percent != null && (
-            <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-              <p className="text-xs font-medium text-slate-400 mb-2">Rate Limit (1w)</p>
-              <div className="h-3 rounded-full bg-white/[0.04]">
-                <div
-                  className={`h-3 rounded-full transition-all ${
-                    rateLimits.window_1w_percent > 80 ? "bg-rose-500" : rateLimits.window_1w_percent > 50 ? "bg-amber-500" : "bg-emerald-500"
-                  }`}
-                  style={{ width: `${Math.min(100, rateLimits.window_1w_percent)}%` }}
-                />
-              </div>
-              <p className="mt-1 text-xs font-mono text-slate-400">{rateLimits.window_1w_percent.toFixed(1)}%</p>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Plan savings + rate limits */}
+      {(() => {
+        // Wait for usage data, otherwise it briefly shows "$200 · 0% over".
+        const hasPlan = prefs.plan_cost != null && prefs.plan_cost > 0 && daysActive > 0;
+        const limits = rateLimits
+          ? ([
+              ["Rate limit · 5h window", rateLimits.window_5h_percent],
+              ["Rate limit · weekly", rateLimits.window_1w_percent],
+            ] as Array<[string, number | undefined]>).filter(([, v]) => v != null)
+          : [];
+        if (!hasPlan && limits.length === 0) return null;
+        const apiEquiv = daysActive > 0 ? (totalCost / daysActive) * 30 : totalCost;
+        const savings = apiEquiv - (prefs.plan_cost ?? 0);
+        const savingsPct = apiEquiv > 0 ? (savings / apiEquiv) * 100 : 0;
+        return (
+          <div className="grid gap-4 md:grid-cols-3">
+            {hasPlan && (
+              <MetricCard
+                label="Plan Savings"
+                value={`$${Math.abs(savings).toFixed(0)}`}
+                sub={`$${prefs.plan_cost}/mo plan vs ~$${apiEquiv.toFixed(0)}/mo at API prices`}
+                trend={savings > 0 ? `${savingsPct.toFixed(0)}% saved` : `${Math.abs(savingsPct).toFixed(0)}% over`}
+                trendUp={savings > 0}
+                icon={<IconPiggy size={14} />}
+                accent="emerald"
+              />
+            )}
+            {limits.map(([label, v]) => {
+              const pct = Math.min(100, v as number);
+              const tone =
+                pct > 80 ? "from-rose-500 to-rose-400" : pct > 50 ? "from-amber-500 to-amber-400" : "from-emerald-500 to-emerald-400";
+              return (
+                <div key={label} className="card flex flex-col justify-between p-4">
+                  <div className="flex items-baseline justify-between">
+                    <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-slate-500">{label}</p>
+                    <p className="font-mono text-2xl font-semibold tabular-nums text-white">{(v as number).toFixed(1)}%</p>
+                  </div>
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/[0.06]">
+                    <div className={`h-2 rounded-full bg-gradient-to-r ${tone} transition-all`} style={{ width: `${pct}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* Charts row */}
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <DailyCostChart data={summary} />
+          <DailyCostChart rows={modelRows} />
         </div>
-        <ModelBreakdown data={summary} />
+        <ModelBreakdown rows={modelRows} />
       </div>
 
       {/* Monthly + Machines */}

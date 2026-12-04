@@ -279,6 +279,16 @@ export async function fetchEffortBreakdown(
   });
 }
 
+// --- Per-model usage (migration 007) ---
+
+export async function fetchModelUsage(
+  startDate: string,
+  endDate: string,
+  machineId?: string,
+): Promise<import("./models").ModelUsageRow[]> {
+  return fetchJson("model-usage", { start_date: startDate, end_date: endDate, machine_id: machineId });
+}
+
 // --- Data retention (migration 007) ---
 
 export interface RetentionSettings {
@@ -317,6 +327,34 @@ export async function updateRetention(
 
 export async function runRetentionNow(): Promise<Record<string, unknown>> {
   return postJson("retention", { action: "run" });
+}
+
+// --- Telegram (migration 007) ---
+
+export interface TelegramStatus {
+  configured: boolean;
+  connected: boolean;
+  enabled: boolean;
+  bot_username: string | null;
+  chat_name: string | null;
+  link: string | null;
+  error?: string;
+}
+
+/** Calls /api/telegram; throws an Error carrying the server's readable message. */
+export async function telegramAction(
+  action: "status" | "connect" | "verify" | "test" | "toggle" | "disconnect",
+  extra: Record<string, unknown> = {},
+): Promise<TelegramStatus> {
+  const res = await fetch(`${API_BASE}/telegram`, {
+    method: action === "status" ? "GET" : "POST",
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: action === "status" ? undefined : JSON.stringify({ action, ...extra }),
+  });
+  if (res.status === 401) handleUnauthorized();
+  const data = (await res.json().catch(() => ({}))) as TelegramStatus & { error?: string };
+  if (!res.ok) throw new Error(data.error || `Telegram setup failed (${res.status})`);
+  return data;
 }
 
 // --- Preferences ---

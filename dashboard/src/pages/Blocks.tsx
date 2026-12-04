@@ -160,7 +160,7 @@ export function Blocks() {
 
       {/* Timeline visual */}
       {recentBlocks.length > 0 && (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-3 text-sm font-medium">Timeline</h3>
           <div className="space-y-1">
             {recentBlocks.slice(0, 20).map((b) => {
@@ -190,7 +190,7 @@ export function Blocks() {
       )}
 
       {/* Blocks table */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] overflow-hidden">
+      <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>

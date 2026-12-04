@@ -6,6 +6,8 @@ import { usePreferences } from "../hooks/usePreferences";
 import { daysAgo, today } from "../lib/dateUtils";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
 import { RetentionSection } from "../components/RetentionSection";
+import { AppearanceSection } from "../components/AppearanceSection";
+import { TelegramSetup } from "../components/TelegramSetup";
 
 interface Machine {
   id: string;
@@ -54,19 +56,10 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
   };
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 space-y-4">
-      <h3 className="text-sm font-medium">Notifications</h3>
-
+    <div className="card p-4 space-y-4">
       <div>
-        <label className="block text-xs text-slate-400 mb-1">Webhook URL</label>
-        <input
-          type="url"
-          value={webhookUrl}
-          onChange={(e) => setWebhookUrl(e.target.value)}
-          placeholder="https://discord.com/api/webhooks/..."
-          className="w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-1.5 text-xs font-mono outline-none focus:border-sky-500/50"
-        />
-        <p className="mt-1 text-[10px] text-slate-600">Discord, Slack, or any webhook that accepts JSON.</p>
+        <h3 className="text-sm font-medium">Notifications</h3>
+        <p className="mt-0.5 text-xs text-slate-500">Get a message when something needs your attention. At most one per alert per day.</p>
       </div>
 
       <div className="space-y-2">
@@ -91,6 +84,21 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
         </label>
       </div>
 
+      <TelegramSetup />
+
+      <div className="rounded-xl border border-white/[0.06] p-3 space-y-3">
+      <p className="text-xs font-medium text-slate-200">Webhook <span className="font-normal text-slate-500">· Discord, Slack or any JSON endpoint</span></p>
+      <div>
+        <label className="sr-only">Webhook URL</label>
+        <input
+          type="url"
+          value={webhookUrl}
+          onChange={(e) => setWebhookUrl(e.target.value)}
+          placeholder="https://discord.com/api/webhooks/..."
+          className="w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-1.5 text-xs font-mono outline-none focus:border-sky-500/50"
+        />
+      </div>
+
       <div className="flex gap-2">
         <button
           onClick={handleTest}
@@ -112,6 +120,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
           {testResult}
         </p>
       )}
+      </div>
 
       <p className="text-[10px] text-slate-600">
         Requires cron: POST to <code className="text-slate-400">/api/cron-check-notifications</code> every 15 min
@@ -244,8 +253,10 @@ export function Settings() {
     <div className="mx-auto max-w-3xl space-y-6">
       <h2 className="text-xl font-semibold">Settings</h2>
 
+      <AppearanceSection />
+
       {/* Machines list */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Registered Machines</h3>
         {loading ? (
           <p className="text-xs text-slate-500">Loading...</p>
@@ -302,7 +313,7 @@ export function Settings() {
       </div>
 
       {/* Your Plan */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Your Plan</h3>
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -354,7 +365,7 @@ export function Settings() {
       </div>
 
       {/* Authorized emails */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Authorized Emails</h3>
         {allowedEmails.length > 0 ? (
           <ul className="space-y-1">
@@ -372,7 +383,7 @@ export function Settings() {
       </div>
 
       {/* Alert thresholds */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Alert Thresholds</h3>
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -407,7 +418,7 @@ export function Settings() {
       </div>
 
       {/* Project Budgets */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-sm font-medium">Project Budgets</h3>
           {budgetTotal > 0 && (
@@ -487,7 +498,7 @@ export function Settings() {
       <RetentionSection />
 
       {/* Export */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Export Data</h3>
         <div className="flex flex-wrap gap-2">
           <button
@@ -512,7 +523,7 @@ export function Settings() {
       </div>
 
       {/* About */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-2 text-sm font-medium">About</h3>
         <p className="text-xs text-slate-400">
           Claude Telemetry v0.4.0

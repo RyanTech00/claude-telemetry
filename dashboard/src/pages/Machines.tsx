@@ -82,7 +82,7 @@ export function Machines() {
 
       {/* Comparison chart */}
       {machines.length > 0 && (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-4 text-sm font-medium">Cost by Machine</h3>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart
@@ -127,7 +127,7 @@ export function Machines() {
           return (
             <div
               key={m.machine_id}
-              className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 space-y-3"
+              className="card p-4 space-y-3"
             >
               <div className="flex items-center justify-between">
                 <h3 className="font-medium text-sm">{m.machine_name}</h3>
@@ -182,7 +182,7 @@ export function Machines() {
       </div>
 
       {machines.length === 0 && !loading && (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-8 text-center">
+        <div className="card p-8 text-center">
           <p className="text-sm text-slate-400">No machines registered yet</p>
           <p className="mt-1 text-xs text-slate-600">
             Go to Deploy to add your first machine
