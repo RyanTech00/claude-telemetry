@@ -181,7 +181,9 @@ export function Overview() {
               <MachineCard
                 key={m.machine_id}
                 name={m.machine_name}
-                lastSync={m.last_activity}
+                lastSync={m.last_sync_at}
+                lastActivityDate={m.last_activity}
+                syncIntervalMinutes={m.sync_interval_minutes}
                 cost={m.total_cost}
                 tokens={m.total_tokens}
                 topProject={m.top_project}

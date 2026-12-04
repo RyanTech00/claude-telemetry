@@ -6,6 +6,9 @@
  *   2. Rate limit (5h or weekly) at 90%+
  *
  * Sends webhook alerts (Discord/Slack/generic). Max 1 per type per day.
+ *
+ * Also runs the data retention policy (migration 007). apply_retention() is a
+ * no-op unless it last ran more than 20 h ago, so this runs it once a day.
  * Protected by X-Cron-Secret header.
  */
 
@@ -242,8 +245,25 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     }
   }
 
+  // Data retention (daily; harmless on databases without migration 007).
+  let retention: unknown = null;
+  try {
+    const res = await fetch(`${context.env.SUPABASE_URL}/rest/v1/rpc/apply_retention`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        apikey: context.env.SUPABASE_SERVICE_KEY,
+        Authorization: `Bearer ${context.env.SUPABASE_SERVICE_KEY}`,
+      },
+      body: JSON.stringify({ p_force: false }),
+    });
+    retention = res.ok ? await res.json() : { error: res.status };
+  } catch (e) {
+    retention = { error: String(e) };
+  }
+
   return new Response(
-    JSON.stringify({ ok: true, users_checked: users.length, notifications_sent: totalSent }),
+    JSON.stringify({ ok: true, users_checked: users.length, notifications_sent: totalSent, retention }),
     { headers: { "Content-Type": "application/json" } },
   );
 };
