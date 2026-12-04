@@ -12,6 +12,7 @@ from typing import Any
 
 from .config import CONFIG_DIR, load_config
 from .collector import collect_daily_usage, collect_session_usage, collect_rate_limits, collect_blocks_usage
+from .effort import collect_effort_usage, since_from_last_sync
 from .extras import read_stats_cache
 from .logging_config import get_rotating_handler, LOG_FMT
 
@@ -34,10 +35,10 @@ def _setup_logging(verbose: bool = False) -> None:
         logger.addHandler(stream_handler)
 
 
-def _run_sync_cycle(config: dict[str, Any]) -> dict[str, int]:
+def _run_sync_cycle(config: dict[str, Any], interval_minutes: int | None = None) -> dict[str, int]:
     """Run one full sync cycle. Returns {source: records_upserted}."""
     from supabase import create_client
-    from .sync import sync_daily_usage, sync_sessions, sync_rate_limits, sync_stats_extra, sync_blocks
+    from .sync import sync_daily_usage, sync_effort_usage, sync_sessions, sync_rate_limits, sync_stats_extra, sync_blocks
 
     import platform as _platform
 
@@ -52,6 +53,19 @@ def _run_sync_cycle(config: dict[str, Any]) -> dict[str, int]:
         "api_key": config.get("api_key", ""),
         "hostname": _platform.node(),
     }, on_conflict="id").execute()
+
+    from .updater import report_version
+    report_version(client, machine_id)
+
+    # Report the effective sync interval so the dashboard can tell "Online" from
+    # "Idle" correctly (needs migration 007; ignored on older schemas).
+    if interval_minutes:
+        try:
+            client.table("machines").update(
+                {"sync_interval_minutes": interval_minutes}
+            ).eq("id", machine_id).execute()
+        except Exception as e:  # column missing before migration 007
+            logger.debug("Could not report sync interval: %s", e)
 
     # Daily usage
     since = None
@@ -73,15 +87,23 @@ def _run_sync_cycle(config: dict[str, Any]) -> dict[str, int]:
         for err in r.errors:
             logger.warning("sessions error: %s", err)
 
-    # Rate limits (optional)
-    if config.get("features", {}).get("ccost_installed"):
-        rate_data = collect_rate_limits(ccost_path=config.get("features", {}).get("ccost_path"))
-        if rate_data:
-            r = sync_rate_limits(rate_data, machine_id, client)
-            results["rate_limits"] = r.records_upserted
+    # Effort usage (read directly from transcripts)
+    claude_dir = Path(config.get("claude_data_dir", str(Path.home() / ".claude")))
+    last_effort = config.get("last_sync", {}).get("effort_usage")
+    effort = collect_effort_usage(claude_dir, since=since_from_last_sync(last_effort))
+    if effort:
+        r = sync_effort_usage(effort, machine_id, client)
+        results["effort_usage"] = r.records_upserted
+        for err in r.errors:
+            logger.warning("effort_usage error: %s", err)
+
+    # Plan limits (Claude's usage source, else the status line log)
+    rate_data = collect_rate_limits(claude_dir, plan_usage=config.get("features", {}).get("plan_usage", True))
+    if rate_data:
+        r = sync_rate_limits(rate_data, machine_id, client)
+        results["rate_limits"] = r.records_upserted
 
     # Stats extra
-    claude_dir = Path(config.get("claude_data_dir", str(Path.home() / ".claude")))
     stats = read_stats_cache(claude_dir)
     if stats:
         r = sync_stats_extra(stats, machine_id, client)
@@ -132,13 +154,17 @@ def run_daemon(interval_minutes: int = 15, verbose: bool = False) -> None:
     consecutive_failures = 0
     max_backoff = 3600  # 1 hour max
 
+    from .limits_watch import LimitsWatcher
+
+    watcher = LimitsWatcher()
+
     while not shutdown_requested:
         try:
             # Reload config each cycle (picks up changes)
             config = load_config()
             logger.info("Starting sync cycle...")
 
-            results = _run_sync_cycle(config)
+            results = _run_sync_cycle(config, interval_minutes)
 
             total = sum(results.values())
             logger.info(
@@ -158,15 +184,37 @@ def run_daemon(interval_minutes: int = 15, verbose: bool = False) -> None:
                 "Sync failed (attempt %d): %s. Retrying in %ds",
                 consecutive_failures, e, backoff,
             )
-            _sleep_interruptible(backoff, lambda: shutdown_requested)
+            _wait(backoff, lambda: shutdown_requested, interval_minutes, verbose, watcher)
             continue
 
         # Sleep until next cycle
         sleep_seconds = interval_minutes * 60
         logger.debug("Next sync in %dm", interval_minutes)
-        _sleep_interruptible(sleep_seconds, lambda: shutdown_requested)
+        _wait(sleep_seconds, lambda: shutdown_requested, interval_minutes, verbose, watcher)
 
     logger.info("Daemon stopped.")
+
+
+UPDATE_CHECK_EVERY_S = 60
+
+
+def _wait(seconds: float, should_stop: Any, interval_minutes: int, verbose: bool, watcher: Any = None) -> None:
+    """Sleep until the next sync. Once a minute: look for update requests, and let
+    the limits watcher check whether the plan limits moved (see limits_watch.py)."""
+    from .updater import check_and_update, restart_daemon
+
+    end = time.monotonic() + seconds
+    while not should_stop():
+        if check_and_update(load_config()):
+            logger.info("Restarting on the new version...")
+            restart_daemon(interval_minutes, verbose)
+            return
+        if watcher is not None:
+            watcher.tick(load_config())
+        left = end - time.monotonic()
+        if left <= 0:
+            return
+        _sleep_interruptible(min(UPDATE_CHECK_EVERY_S, left), should_stop)
 
 
 def _sleep_interruptible(seconds: float, should_stop: Any) -> None:

@@ -5,7 +5,8 @@ import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyInsights } from "../components/illustrations/EmptyInsights";
-import { fetchRateLimits, fetchTrends, fetchComparePeriods, type TrendsData, type ComparePeriodsData } from "../lib/api";
+import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
+import { fetchTrends, fetchComparePeriods, type TrendsData, type ComparePeriodsData } from "../lib/api";
 import { daysAgo, today, formatTokens } from "../lib/dateUtils";
 import { calculateUsagePace } from "../lib/burnRate";
 import {
@@ -109,7 +110,7 @@ function CostChartWithForecast({ trends }: { trends: TrendsData }) {
   const anomalies = trends.daily_data.filter((d) => d.is_anomaly);
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <h3 className="mb-4 text-sm font-medium">Daily Cost + Forecast</h3>
       <ResponsiveContainer width="100%" height={260}>
         <AreaChart data={chartData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
@@ -146,7 +147,7 @@ function WeekComparisonCard({ comparison }: { comparison: ComparePeriodsData }) 
   const costColor = costPct > 10 ? "text-rose-400" : costPct < -10 ? "text-emerald-400" : "text-slate-300";
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <h3 className="mb-3 text-sm font-medium">Week-over-Week</h3>
       <div className="grid grid-cols-3 gap-4 text-xs">
         <div />
@@ -227,7 +228,7 @@ function AnomaliesTable({ trends }: { trends: TrendsData }) {
   if (anomalies.length === 0) return null;
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <h3 className="mb-3 text-sm font-medium">Anomalies Detected</h3>
       <table className="w-full text-xs">
         <thead>
@@ -269,7 +270,7 @@ function McpHint() {
   ];
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <p className="text-xs text-slate-400 mb-2">Want deeper analysis? Ask Claude in Claude Code:</p>
       <div className="space-y-1">
         {examples.map((ex) => (
@@ -295,24 +296,10 @@ export function Insights() {
   const { prefs } = usePreferences();
   const { machineId } = useMachineFilter();
 
-  const [rateLimits, setRateLimits] = useState<{ window_5h_percent?: number; window_1w_percent?: number } | null>(null);
+  const { view: rateLimits } = useLatestRateLimit(machineId);
   const [trends, setTrends] = useState<TrendsData | null>(null);
   const [comparison, setComparison] = useState<ComparePeriodsData | null>(null);
   const [trendDays, setTrendDays] = useState(30);
-
-  useEffect(() => {
-    fetchRateLimits(machineId, "1")
-      .then((data) => {
-        const arr = data as Array<Record<string, unknown>>;
-        if (arr.length > 0) {
-          setRateLimits({
-            window_5h_percent: arr[0].window_5h_percent as number | undefined,
-            window_1w_percent: arr[0].window_1w_percent as number | undefined,
-          });
-        }
-      })
-      .catch((e) => { console.warn("Rate limits unavailable:", e.message); });
-  }, [machineId]);
 
   useEffect(() => {
     fetchTrends(trendDays, machineId)
@@ -347,11 +334,11 @@ export function Insights() {
   }
 
   if (rateLimits) {
-    if (rateLimits.window_5h_percent != null && rateLimits.window_5h_percent > 70) {
-      insights.push({ icon: "\u26A0\uFE0F", title: "5-Hour Limit Warning", text: `5-hour rate limit at ${rateLimits.window_5h_percent.toFixed(0)}%. Consider switching to Sonnet for routine tasks.`, color: rateLimits.window_5h_percent > 90 ? "rose" : "amber" });
+    if (rateLimits.fiveHour != null && rateLimits.fiveHour > 70) {
+      insights.push({ icon: "\u26A0\uFE0F", title: "5-Hour Limit Warning", text: `5-hour rate limit at ${rateLimits.fiveHour.toFixed(0)}%. Consider switching to Sonnet for routine tasks.`, color: rateLimits.fiveHour > 90 ? "rose" : "amber" });
     }
-    if (rateLimits.window_1w_percent != null && rateLimits.window_1w_percent > 80) {
-      insights.push({ icon: "\uD83D\uDEA8", title: "Weekly Limit Critical", text: `Weekly rate limit at ${rateLimits.window_1w_percent.toFixed(0)}%. Reduce Opus usage to avoid throttling.`, color: "rose" });
+    if (rateLimits.weekly != null && rateLimits.weekly > 80) {
+      insights.push({ icon: "\uD83D\uDEA8", title: "Weekly Limit Critical", text: `Weekly rate limit at ${rateLimits.weekly.toFixed(0)}%. Reduce Opus usage to avoid throttling.`, color: "rose" });
     }
   } else {
     insights.push({ icon: "\uD83D\uDCA1", title: "Enable Rate Limit Tracking", text: "Run cc-telemetry setup-statusline to enable 5-hour and weekly rate limit monitoring.", color: "sky" });
@@ -444,7 +431,7 @@ export function Insights() {
 
       {/* Rate limit progress bars */}
       {weeklyRates.length > 0 && (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-2 text-sm font-medium">Weekly Rate Estimate</h3>
           <div className="space-y-2">
             {weeklyRates.slice(0, 4).map((w) => (

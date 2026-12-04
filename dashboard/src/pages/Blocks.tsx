@@ -1,23 +1,12 @@
 import { useState, useEffect, useMemo } from "react";
 import { fetchBlocks, type BlockRow } from "../lib/api";
+import { resetLabel } from "../lib/rateLimits";
+import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { useMachineFilter } from "../hooks/useMachineFilter";
+import { ModelBadge } from "../components/ModelBadge";
 import { formatTokens, daysAgo, today } from "../lib/dateUtils";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyTimeline } from "../components/illustrations/EmptyTimeline";
-
-function ModelBadge({ model }: { model: string }) {
-  const name = model.split("-").pop() || model;
-  const colorClass = model.includes("opus")
-    ? "bg-rose-500/20 text-rose-400"
-    : model.includes("sonnet")
-      ? "bg-sky-500/20 text-sky-400"
-      : "bg-emerald-500/20 text-emerald-400";
-  return (
-    <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ${colorClass}`}>
-      {name}
-    </span>
-  );
-}
 
 function StatusBadge({ isActive, isGap }: { isActive: boolean; isGap: boolean }) {
   if (isActive) return <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-400">Active</span>;
@@ -44,6 +33,13 @@ export function Blocks() {
   const [blocks, setBlocks] = useState<BlockRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState("7d");
+  // Claude's own reset time for the 5-hour session, when the agent has it. ccusage
+  // starts blocks on the hour, so its end can be off by up to an hour.
+  const { view: limitsView } = useLatestRateLimit(machineId);
+  const sessionResetsAt = useMemo(() => {
+    const r = limitsView?.fromClaude ? limitsView.fiveHourResetsAt : null;
+    return r && r.getTime() > Date.now() ? r : null;
+  }, [limitsView]);
   const dateRange = useMemo(() => rangeToDate(range), [range]);
 
   const machineNameMap = useMemo(() => {
@@ -106,7 +102,13 @@ export function Blocks() {
           {activeBlocks.map((ab) => {
             const elapsed = ab.duration_minutes;
             const total = 300;
-            const remaining = Math.max(0, total - elapsed);
+            // Use Claude's reset time if it falls inside this block (same session window).
+            const blockEnd = Date.parse(ab.block_start) + total * 60_000;
+            const claudeEnd =
+              sessionResetsAt && Math.abs(sessionResetsAt.getTime() - blockEnd) <= 60 * 60_000 ? sessionResetsAt : null;
+            const remaining = claudeEnd
+              ? Math.max(0, Math.round((claudeEnd.getTime() - Date.now()) / 60_000))
+              : Math.max(0, total - elapsed);
             const pct = Math.min(100, (elapsed / total) * 100);
             const burnRate = elapsed > 0 ? ab.total_tokens / elapsed : 0;
             const projectedTokens = burnRate * total;
@@ -131,6 +133,7 @@ export function Blocks() {
                       <p className="font-mono font-medium text-white">
                         {Math.floor(remaining / 60)}h {remaining % 60}m
                       </p>
+                      {claudeEnd && <p className="text-[10px] text-slate-500">Claude resets {resetLabel(claudeEnd)}</p>}
                     </div>
                     <div>
                       <p className="text-slate-500">Burn Rate</p>
@@ -173,7 +176,7 @@ export function Blocks() {
 
       {/* Timeline visual */}
       {recentBlocks.length > 0 && (
-        <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+        <div className="card p-4">
           <h3 className="mb-3 text-sm font-medium">Timeline</h3>
           <div className="space-y-1">
             {recentBlocks.slice(0, 20).map((b) => {
@@ -203,7 +206,7 @@ export function Blocks() {
       )}
 
       {/* Blocks table */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] overflow-hidden">
+      <div className="card overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>

@@ -20,6 +20,21 @@ class DailyUsage:
 
 
 @dataclass
+class EffortUsage:
+    """Daily token usage per (project, model, reasoning effort level)."""
+    date: str
+    project: str
+    model: str
+    effort: str
+    messages: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_creation_tokens: int = 0
+    cache_read_tokens: int = 0
+    total_tokens: int = 0
+
+
+@dataclass
 class SessionUsage:
     session_id: str
     project: str
@@ -42,6 +57,11 @@ class RateLimit:
     window_1w_percent: float | None = None
     session_cost_usd: float | None = None
     session_duration_seconds: int | None = None
+    # From the Claude app's usage source (plan_usage.py); None from the status line.
+    source: str | None = None
+    five_hour_resets_at: str | None = None
+    seven_day_resets_at: str | None = None
+    details: dict | None = None
 
 
 @dataclass

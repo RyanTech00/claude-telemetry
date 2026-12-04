@@ -4,12 +4,18 @@ Designed to be spawned as a detached process from a Claude Code Stop hook.
 Runs a single sync cycle then exits. Uses a lock file to debounce — skips
 if the last sync was less than MIN_INTERVAL seconds ago.
 
-Usage: python -m claude_telemetry.hook_sync
+Usage:
+    python -m claude_telemetry.hook_sync            # run one sync in the foreground
+    python -m claude_telemetry.hook_sync --detach   # what the hook runs: spawn the
+                                                    # sync in the background, exit now
 """
 
 from __future__ import annotations
 
 import logging
+import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -54,8 +60,9 @@ def _run_hook_sync(config: dict[str, Any], logger: logging.Logger) -> None:
 
     from supabase import create_client
 
-    from .collector import collect_daily_usage, collect_session_usage, collect_blocks_usage
-    from .sync import sync_daily_usage, sync_sessions, sync_blocks
+    from .collector import collect_daily_usage, collect_session_usage, collect_blocks_usage, collect_rate_limits
+    from .effort import collect_effort_usage, since_from_last_sync
+    from .sync import sync_daily_usage, sync_effort_usage, sync_sessions, sync_blocks, sync_rate_limits
 
     machine_id = config["machine_id"]
     client = create_client(config["supabase_url"], config["supabase_service_key"])
@@ -67,6 +74,9 @@ def _run_hook_sync(config: dict[str, Any], logger: logging.Logger) -> None:
         "api_key": config.get("api_key", ""),
         "hostname": _platform.node(),
     }, on_conflict="id").execute()
+
+    from .updater import report_version
+    report_version(client, machine_id)
 
     results: dict[str, int] = {}
 
@@ -90,6 +100,20 @@ def _run_hook_sync(config: dict[str, Any], logger: logging.Logger) -> None:
         r = sync_blocks(blocks, machine_id, client)
         results["blocks"] = r.records_upserted
 
+    # Effort usage (incremental, read directly from transcripts)
+    claude_dir = Path(config.get("claude_data_dir", str(Path.home() / ".claude")))
+    last_effort = config.get("last_sync", {}).get("effort_usage")
+    effort = collect_effort_usage(claude_dir, since=since_from_last_sync(last_effort))
+    if effort:
+        r = sync_effort_usage(effort, machine_id, client)
+        results["effort_usage"] = r.records_upserted
+
+    # Plan limits: fresh after every answer, so the dashboard and alerts keep up.
+    rate_data = collect_rate_limits(claude_dir, plan_usage=config.get("features", {}).get("plan_usage", True))
+    if rate_data:
+        r = sync_rate_limits(rate_data, machine_id, client)
+        results["rate_limits"] = r.records_upserted
+
     total = sum(results.values())
     logger.info(
         "Hook sync complete: %d records (%s)",
@@ -98,8 +122,45 @@ def _run_hook_sync(config: dict[str, Any], logger: logging.Logger) -> None:
     )
 
 
-def main() -> None:
+def _spawn_detached() -> None:
+    """Re-run this module as a background process that outlives the hook.
+
+    No stdin/stdout/stderr handles are inherited, so the shell that runs the hook
+    (Git Bash, cmd, the VS Code extension) is not kept waiting on an open pipe.
+    """
+    args = [sys.executable, "-m", "claude_telemetry.hook_sync"]
+    kwargs: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+        "cwd": str(Path.home()),
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = (
+            subprocess.DETACHED_PROCESS
+            | subprocess.CREATE_NEW_PROCESS_GROUP
+            | subprocess.CREATE_NO_WINDOW
+        )
+    else:
+        kwargs["start_new_session"] = True
+    subprocess.Popen(args, **kwargs)
+
+
+def main(argv: list[str] | None = None) -> None:
+    argv = sys.argv[1:] if argv is None else argv
     logger = _setup_logging()
+
+    if "--detach" in argv:
+        # Cheap debounce check first, so a burst of Stop events does not spawn
+        # a burst of processes.
+        if not _should_sync():
+            return
+        try:
+            _spawn_detached()
+        except Exception as e:
+            logger.error("Could not start background hook sync: %s", e)
+        return
 
     if not _should_sync():
         logger.debug("Skipping — last hook sync < %ds ago", MIN_INTERVAL)

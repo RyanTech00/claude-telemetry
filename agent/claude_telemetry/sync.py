@@ -10,7 +10,7 @@ from typing import Any
 from supabase import create_client, Client
 
 from .config import load_config, update_last_sync, get_last_sync
-from .models import DailyUsage, SessionUsage, RateLimit, StatsExtra, BlockUsage, SyncResult
+from .models import DailyUsage, EffortUsage, SessionUsage, RateLimit, StatsExtra, BlockUsage, SyncResult
 
 logger = logging.getLogger("claude-telemetry")
 
@@ -86,6 +86,62 @@ def sync_daily_usage(
     )
 
 
+def sync_effort_usage(
+    records: list[EffortUsage],
+    machine_id: str,
+    client: Client,
+    batch_size: int = 500,
+) -> SyncResult:
+    """Batch upsert daily effort usage records to Supabase.
+
+    Each record is a full-day total recomputed from the transcripts, so upserting
+    replaces the previous value (idempotent, safe to resend).
+    """
+    start = time.monotonic()
+    errors: list[str] = []
+    upserted = 0
+
+    rows = [{
+        "machine_id": machine_id,
+        "date": r.date,
+        "project": r.project,
+        "model": r.model,
+        "effort": r.effort,
+        "messages": r.messages,
+        "input_tokens": r.input_tokens,
+        "output_tokens": r.output_tokens,
+        "cache_creation_tokens": r.cache_creation_tokens,
+        "cache_read_tokens": r.cache_read_tokens,
+        "total_tokens": r.total_tokens,
+    } for r in records]
+
+    for i in range(0, len(rows), batch_size):
+        chunk = rows[i:i + batch_size]
+        try:
+            client.table("effort_usage").upsert(
+                chunk,
+                on_conflict="machine_id,date,project,model,effort",
+            ).execute()
+            upserted += len(chunk)
+        except Exception as e:
+            errors.append(f"effort_usage batch: {e}")
+            break
+
+    elapsed = int((time.monotonic() - start) * 1000)
+
+    if not errors:
+        update_last_sync("effort_usage", _now_iso())
+
+    _log_sync(client, machine_id, "effort_usage", upserted, errors, elapsed)
+
+    return SyncResult(
+        source="effort_usage",
+        records_upserted=upserted,
+        errors=errors,
+        duration_ms=elapsed,
+    )
+
+
 def sync_sessions(
     records: list[SessionUsage],
     machine_id: str,
@@ -152,39 +208,46 @@ def sync_rate_limits(
     records: list[RateLimit],
     machine_id: str,
     client: Client,
+    log: bool = True,
 ) -> SyncResult:
-    """Batch upsert rate limit records to Supabase."""
+    """Batch upsert rate limit records to Supabase. log=False: no sync_log row (the limits watcher)."""
     start = time.monotonic()
     errors: list[str] = []
     upserted = 0
 
+    base_keys = ("window_5h_percent", "window_1w_percent", "session_cost_usd", "session_duration_seconds")
+    # Columns added in migration 008 (only sent when there is something to send).
+    new_keys = ("source", "five_hour_resets_at", "seven_day_resets_at", "details")
     rows = []
     for record in records:
-        rows.append({
-            "machine_id": machine_id,
-            "timestamp": record.timestamp,
-            "window_5h_percent": record.window_5h_percent,
-            "window_1w_percent": record.window_1w_percent,
-            "session_cost_usd": record.session_cost_usd,
-            "session_duration_seconds": record.session_duration_seconds,
-        })
+        row = {"machine_id": machine_id, "timestamp": record.timestamp}
+        row.update({k: getattr(record, k) for k in base_keys})
+        row.update({k: getattr(record, k) for k in new_keys if getattr(record, k) is not None})
+        rows.append(row)
 
     if rows:
         try:
-            client.table("rate_limits").upsert(
-                rows,
-                on_conflict="machine_id,timestamp",
-            ).execute()
+            client.table("rate_limits").upsert(rows, on_conflict="machine_id,timestamp").execute()
             upserted = len(rows)
         except Exception as e:
-            errors.append(f"rate_limits batch: {e}")
+            if any(k in r for r in rows for k in new_keys) and ("column" in str(e) or "PGRST204" in str(e)):
+                # Database without migration 008 yet: send what it can store.
+                try:
+                    plain = [{k: v for k, v in r.items() if k not in new_keys} for r in rows]
+                    client.table("rate_limits").upsert(plain, on_conflict="machine_id,timestamp").execute()
+                    upserted = len(plain)
+                except Exception as e2:
+                    errors.append(f"rate_limits batch: {e2}")
+            else:
+                errors.append(f"rate_limits batch: {e}")
 
     elapsed = int((time.monotonic() - start) * 1000)
 
     if not errors:
         update_last_sync("rate_limits", _now_iso())
 
-    _log_sync(client, machine_id, "rate_limits", upserted, errors, elapsed)
+    if log:
+        _log_sync(client, machine_id, "rate_limits", upserted, errors, elapsed)
 
     return SyncResult(
         source="rate_limits",

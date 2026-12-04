@@ -1,30 +1,40 @@
-"""Collector module — calls ccusage/ccost CLI tools and parses JSON output."""
+"""Collector module — runs the bundled ccusage and parses its JSON output."""
 
 from __future__ import annotations
 
 import json
 import subprocess
-import sys
-from datetime import datetime, timezone
+from pathlib import Path
 
 from .models import DailyUsage, SessionUsage, RateLimit, BlockUsage
+from .tools import ToolsError, ccusage_command, hidden_window
 
 
 class CollectorError(Exception):
     pass
 
 
-def _run_command(cmd: list[str], timeout: int = 120) -> str:
-    """Run a CLI command and return stdout."""
-    # On Windows, npx needs shell=True to resolve .cmd wrappers
-    use_shell = sys.platform == "win32"
-    result = subprocess.run(
-        cmd,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        shell=use_shell,
-    )
+def _ccusage(*args: str) -> list[str]:
+    try:
+        return ccusage_command(*args)
+    except ToolsError as e:
+        raise CollectorError(str(e)) from e
+
+
+def _run_command(cmd: list[str], timeout: int = 300) -> str:
+    """Run a CLI command and return stdout (UTF-8: project names can be non-ASCII)."""
+    try:
+        result = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            **hidden_window(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CollectorError(f"Command failed: {' '.join(cmd)}\n{e}") from e
     if result.returncode != 0:
         raise CollectorError(f"Command failed: {' '.join(cmd)}\n{result.stderr}")
     return result.stdout
@@ -64,12 +74,13 @@ def _session_id_to_project(session_id: str) -> str:
 
 def collect_daily_usage(since: str | None = None) -> list[DailyUsage]:
     """
-    Call `npx ccusage@latest daily --json --instances` and flatten
+    Call `ccusage claude daily --json --instances` and flatten
     the per-project, per-model breakdowns into DailyUsage records.
     """
-    cmd = ["npx", "ccusage@latest", "daily", "--json", "--instances", "--no-color"]
+    args = ["daily", "--json", "--instances", "--no-color"]
     if since:
-        cmd.extend(["--since", since])
+        args.extend(["--since", since])
+    cmd = _ccusage(*args)
 
     raw = _run_command(cmd)
     data = json.loads(raw)
@@ -102,8 +113,8 @@ def collect_daily_usage(since: str | None = None) -> list[DailyUsage]:
 
 
 def collect_session_usage() -> list[SessionUsage]:
-    """Call `npx ccusage@latest session --json` and parse into SessionUsage records."""
-    cmd = ["npx", "ccusage@latest", "session", "--json", "--no-color"]
+    """Call `ccusage claude session --json` and parse into SessionUsage records."""
+    cmd = _ccusage("session", "--json", "--no-color")
     raw = _run_command(cmd)
     data = json.loads(raw)
 
@@ -128,53 +139,32 @@ def collect_session_usage() -> list[SessionUsage]:
     return results
 
 
-def _find_ccost() -> str:
-    """Find ccost binary: check venv first, then PATH."""
-    import shutil
-    from pathlib import Path
+def collect_rate_limits(
+    claude_dir: str | Path | None = None,
+    plan_usage: bool = True,
+    **_ignored: object,
+) -> list[RateLimit] | None:
+    """Current plan limits. First from the same source as the Claude app (needs a
+    Claude Code login, see plan_usage.py), else the last reading our status line
+    wrote to ~/.claude/statusline.jsonl. None when there is no data."""
+    from .statusline import latest_rate_limits
 
-    # Check venv/Scripts (Windows) or venv/bin (Unix)
-    venv_dir = Path(sys.prefix)
-    if sys.platform == "win32":
-        venv_ccost = venv_dir / "Scripts" / "ccost.exe"
-    else:
-        venv_ccost = venv_dir / "bin" / "ccost"
-    if venv_ccost.exists():
-        return str(venv_ccost)
+    if plan_usage:
+        from .plan_usage import read_plan_usage
 
-    # Fall back to PATH
-    found = shutil.which("ccost")
-    if found:
-        return found
-
-    raise FileNotFoundError("ccost not found")
-
-
-def collect_rate_limits(ccost_path: str | None = None) -> list[RateLimit] | None:
-    """(Optional) Call `ccost sl --output json`. Returns None if ccost not installed."""
-    try:
-        ccost_bin = ccost_path or _find_ccost()
-        raw = _run_command([ccost_bin, "sl", "--output", "json"], timeout=60)
-        data = json.loads(raw)
-        results: list[RateLimit] = []
-        for entry in data if isinstance(data, list) else [data]:
-            results.append(RateLimit(
-                timestamp=entry.get("timestamp", datetime.now(timezone.utc).isoformat()),
-                window_5h_percent=entry.get("window_5h_percent"),
-                window_1w_percent=entry.get("window_1w_percent"),
-                session_cost_usd=entry.get("session_cost_usd"),
-                session_duration_seconds=entry.get("session_duration_seconds"),
-            ))
-        return results
-    except (CollectorError, FileNotFoundError, json.JSONDecodeError):
+        current = read_plan_usage()
+        if current:
+            return [RateLimit(**current)]
+    rows = latest_rate_limits(Path(claude_dir) if claude_dir else None)
+    if not rows:
         return None
+    return [RateLimit(**r) for r in rows]
 
 
 def collect_blocks_usage() -> list[BlockUsage]:
-    """Call `npx ccusage@latest blocks --json --recent` and parse into BlockUsage records."""
-    cmd = ["npx", "ccusage@latest", "blocks", "--json", "--recent", "--no-color"]
+    """Call `ccusage claude blocks --json --recent` and parse into BlockUsage records."""
     try:
-        raw = _run_command(cmd)
+        raw = _run_command(_ccusage("blocks", "--json", "--recent", "--no-color"))
     except CollectorError:
         return []
 

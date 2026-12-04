@@ -1,10 +1,15 @@
 import { useState, useEffect, useCallback } from "react";
 import { fetchMachines, deleteMachine, downloadExport, fetchProjectCosts, testWebhook } from "../lib/api";
 import type { NotificationPrefs } from "../lib/api";
-import { getStatusDisplay } from "../lib/machineStatus";
+import { getStatusDisplay, formatDateTime } from "../lib/machineStatus";
 import { usePreferences } from "../hooks/usePreferences";
 import { daysAgo, today } from "../lib/dateUtils";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
+import { RetentionSection } from "../components/RetentionSection";
+import { DatabaseSection } from "../components/DatabaseSection";
+import { VersionsSection } from "../components/VersionsSection";
+import { AppearanceSection } from "../components/AppearanceSection";
+import { TelegramSetup } from "../components/TelegramSetup";
 
 interface Machine {
   id: string;
@@ -12,6 +17,7 @@ interface Machine {
   os: string | null;
   hostname: string | null;
   last_sync_at: string | null;
+  sync_interval_minutes?: number | null;
   is_active: boolean;
   created_at: string;
 }
@@ -19,7 +25,7 @@ interface Machine {
 const DEFAULT_NOTIF: NotificationPrefs = {
   webhook_url: null,
   webhook_enabled: false,
-  types: { project_budget: true, rate_limit: true },
+  types: { project_budget: true, rate_limit: true, subscription: true, release: true },
 };
 
 function NotificationsSection({ prefs, save }: { prefs: { notifications?: NotificationPrefs }; save: (data: Record<string, unknown>) => void }) {
@@ -52,19 +58,10 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
   };
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4 space-y-4">
-      <h3 className="text-sm font-medium">Notifications</h3>
-
+    <div className="card p-4 space-y-4">
       <div>
-        <label className="block text-xs text-slate-400 mb-1">Webhook URL</label>
-        <input
-          type="url"
-          value={webhookUrl}
-          onChange={(e) => setWebhookUrl(e.target.value)}
-          placeholder="https://discord.com/api/webhooks/..."
-          className="w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-1.5 text-xs font-mono outline-none focus:border-sky-500/50"
-        />
-        <p className="mt-1 text-[10px] text-slate-600">Discord, Slack, or any webhook that accepts JSON.</p>
+        <h3 className="text-sm font-medium">Notifications</h3>
+        <p className="mt-0.5 text-xs text-slate-500">Get a message when something needs your attention. At most one per alert per day.</p>
       </div>
 
       <div className="space-y-2">
@@ -87,6 +84,39 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
           />
           <span className="text-xs text-slate-300">Rate limit (5h or weekly) reaches 90%</span>
         </label>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={types.subscription !== false}
+            onChange={(e) => update({ types: { ...types, subscription: e.target.checked } })}
+            className="rounded border-white/[0.1] bg-white/[0.05]"
+          />
+          <span className="text-xs text-slate-300">Claude plan renews in 3 days and the day before, or has a payment problem</span>
+        </label>
+        <label className="flex items-center gap-2 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={types.release !== false}
+            onChange={(e) => update({ types: { ...types, release: e.target.checked } })}
+            className="rounded border-white/[0.1] bg-white/[0.05]"
+          />
+          <span className="text-xs text-slate-300">A new version is released (on Telegram, with a button to update the agents)</span>
+        </label>
+      </div>
+
+      <TelegramSetup />
+
+      <div className="rounded-xl border border-white/[0.06] p-3 space-y-3">
+      <p className="text-xs font-medium text-slate-200">Webhook <span className="font-normal text-slate-500">· Discord, Slack or any JSON endpoint</span></p>
+      <div>
+        <label className="sr-only">Webhook URL</label>
+        <input
+          type="url"
+          value={webhookUrl}
+          onChange={(e) => setWebhookUrl(e.target.value)}
+          placeholder="https://discord.com/api/webhooks/..."
+          className="w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-1.5 text-xs font-mono outline-none focus:border-sky-500/50"
+        />
       </div>
 
       <div className="flex gap-2">
@@ -110,6 +140,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
           {testResult}
         </p>
       )}
+      </div>
 
       <p className="text-[10px] text-slate-600">
         Requires cron: POST to <code className="text-slate-400">/api/cron-check-notifications</code> every 15 min
@@ -162,8 +193,12 @@ export function Settings() {
     fetch("/api/config", {
       headers: { Authorization: `Bearer ${localStorage.getItem("claude_tracker_token") || ""}` },
     })
-      .then((r) => r.json())
-      .then((data: { allowed_emails: string[] }) => setAllowedEmails(data.allowed_emails))
+      .then((r) => (r.ok ? r.json() : null))
+      // An error response has no allowed_emails: keep the list empty instead of
+      // crashing the whole Settings page on `undefined.length`.
+      .then((data: { allowed_emails?: string[] } | null) =>
+        setAllowedEmails(Array.isArray(data?.allowed_emails) ? data.allowed_emails : []),
+      )
       .catch((e) => { console.warn("Settings fetch failed:", e.message); });
   }, []);
 
@@ -177,18 +212,42 @@ export function Settings() {
   };
 
   // Project budgets
-  const [projectNames, setProjectNames] = useState<string[]>([]);
+  // Projects from the last 90 days, most expensive first.
+  const [projectCosts, setProjectCosts] = useState<Array<{ project: string; total_cost: number }>>([]);
   const [budgets, setBudgets] = useState<Record<string, string>>({});
+  const [budgetSearch, setBudgetSearch] = useState("");
+  const [showAllBudgets, setShowAllBudgets] = useState(false);
 
   useEffect(() => {
     const dateRange = { start: daysAgo(90), end: today() };
     fetchProjectCosts(dateRange.start, dateRange.end)
       .then((data) => {
-        const arr = data as Array<{ project: string }>;
-        setProjectNames(arr.map((p) => p.project));
+        const arr = (data as Array<{ project: string; total_cost: number }>)
+          .map((p) => ({ project: p.project, total_cost: Number(p.total_cost) || 0 }))
+          .sort((a, b) => b.total_cost - a.total_cost);
+        setProjectCosts(arr);
       })
       .catch((e) => { console.warn("Settings fetch failed:", e.message); });
   }, []);
+
+  // Which rows to show: when searching, every match; otherwise the top 10 by cost
+  // plus every project that already has a budget (so none is ever hidden), or all.
+  const BUDGET_TOP_N = 10;
+  const budgetRows = (() => {
+    const q = budgetSearch.trim().toLowerCase();
+    const known = new Set(projectCosts.map((p) => p.project));
+    // Budgets for projects with no usage in the last 90 days stay editable.
+    const all = [
+      ...projectCosts,
+      ...Object.keys(budgets)
+        .filter((name) => !known.has(name))
+        .map((name) => ({ project: name, total_cost: 0 })),
+    ];
+    if (q) return all.filter((p) => p.project.toLowerCase().includes(q));
+    if (showAllBudgets) return all;
+    return all.filter((p, i) => i < BUDGET_TOP_N || (budgets[p.project] ?? "") !== "");
+  })();
+  const budgetTotal = projectCosts.length + Object.keys(budgets).filter((n) => !projectCosts.some((p) => p.project === n)).length;
 
   // Sync budgets from preferences
   useEffect(() => {
@@ -214,8 +273,10 @@ export function Settings() {
     <div className="mx-auto max-w-3xl space-y-6">
       <h2 className="text-xl font-semibold">Settings</h2>
 
+      <AppearanceSection />
+
       {/* Machines list */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Registered Machines</h3>
         {loading ? (
           <p className="text-xs text-slate-500">Loading...</p>
@@ -234,7 +295,7 @@ export function Settings() {
               </thead>
               <tbody>
                 {machines.map((m) => {
-                  const badge = getStatusDisplay(m.last_sync_at);
+                  const badge = getStatusDisplay(m.last_sync_at, undefined, m.sync_interval_minutes);
                   return (
                     <tr
                       key={m.id}
@@ -246,7 +307,7 @@ export function Settings() {
                         {m.hostname || "—"}
                       </td>
                       <td className="py-2 font-mono text-slate-400">
-                        {m.last_sync_at?.slice(0, 16).replace("T", " ") || "never"}
+                        {formatDateTime(m.last_sync_at) || "never"}
                       </td>
                       <td className="py-2">
                         <div className="flex items-center gap-1.5">
@@ -272,7 +333,7 @@ export function Settings() {
       </div>
 
       {/* Your Plan */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Your Plan</h3>
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -324,7 +385,7 @@ export function Settings() {
       </div>
 
       {/* Authorized emails */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Authorized Emails</h3>
         {allowedEmails.length > 0 ? (
           <ul className="space-y-1">
@@ -342,7 +403,7 @@ export function Settings() {
       </div>
 
       {/* Alert thresholds */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Alert Thresholds</h3>
         <div className="grid grid-cols-2 gap-4">
           <div>
@@ -377,48 +438,93 @@ export function Settings() {
       </div>
 
       {/* Project Budgets */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
-        <h3 className="mb-3 text-sm font-medium">Project Budgets</h3>
-        {projectNames.length > 0 ? (
+      <div className="card p-4">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">Project Budgets</h3>
+          {budgetTotal > 0 && (
+            <input
+              type="search"
+              value={budgetSearch}
+              onChange={(e) => setBudgetSearch(e.target.value)}
+              placeholder={`Search ${budgetTotal} projects...`}
+              aria-label="Search projects"
+              className="w-48 rounded-lg border border-white/[0.06] bg-white/[0.02] px-2.5 py-1 text-xs outline-none placeholder:text-slate-600 focus:border-sky-500/50"
+            />
+          )}
+        </div>
+        {budgetTotal > 0 ? (
           <>
+            <div className="mb-1 flex items-center gap-3 text-[10px] text-slate-600">
+              <span className="flex-1">Project</span>
+              <span className="w-20 text-right">Last 90 days</span>
+              <span className="w-[7.5rem] text-right">Monthly budget</span>
+            </div>
             <div className="space-y-2">
-              {projectNames.map((name) => (
+              {budgetRows.map(({ project: name, total_cost }) => (
                 <div key={name} className="flex items-center gap-3">
-                  <span className="flex-1 text-xs truncate">{name}</span>
+                  <span className="flex-1 text-xs truncate" title={name}>{name}</span>
+                  <span className="w-20 text-right font-mono text-[10px] text-slate-500">
+                    ${total_cost.toFixed(2)}
+                  </span>
                   <div className="flex items-center gap-1">
                     <span className="text-xs text-slate-500">$</span>
                     <input
                       type="number"
+                      min="0"
+                      step="any"
                       value={budgets[name] || ""}
                       onChange={(e) => setBudgets((b) => ({ ...b, [name]: e.target.value }))}
                       placeholder="—"
+                      aria-label={`Monthly budget for ${name}`}
                       className="w-20 rounded border border-white/[0.06] bg-white/[0.02] px-2 py-1 text-xs font-mono outline-none focus:border-sky-500/50"
                     />
                     <span className="text-[10px] text-slate-600">/mo</span>
                   </div>
                 </div>
               ))}
+              {budgetRows.length === 0 && (
+                <p className="py-2 text-xs text-slate-500">No projects match.</p>
+              )}
             </div>
-            <button
-              onClick={saveBudgets}
-              className="mt-3 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-600"
-            >
-              Save Budgets
-            </button>
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                onClick={saveBudgets}
+                className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-600"
+              >
+                Save Budgets
+              </button>
+              {!budgetSearch.trim() && budgetTotal > BUDGET_TOP_N && (
+                <button
+                  onClick={() => setShowAllBudgets((v) => !v)}
+                  className="text-[11px] font-medium text-sky-400 hover:text-sky-300"
+                >
+                  {showAllBudgets ? `Show top ${BUDGET_TOP_N} by cost` : `Show all ${budgetTotal} projects`}
+                </button>
+              )}
+            </div>
           </>
         ) : (
           <p className="text-xs text-slate-500">No projects found. Sync data first.</p>
         )}
         <p className="mt-2 text-[10px] text-slate-600">
-          Projects without a budget won't trigger alerts.
+          Projects without a budget won't trigger alerts. Clear a field to remove its budget.
         </p>
       </div>
 
       {/* Notifications */}
       <NotificationsSection prefs={prefs} save={save} />
 
+      {/* Versions */}
+      <VersionsSection />
+
+      {/* Database schema */}
+      <DatabaseSection />
+
+      {/* Data retention */}
+      <RetentionSection />
+
       {/* Export */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Export Data</h3>
         <div className="flex flex-wrap gap-2">
           <button
@@ -443,10 +549,10 @@ export function Settings() {
       </div>
 
       {/* About */}
-      <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+      <div className="card p-4">
         <h3 className="mb-2 text-sm font-medium">About</h3>
         <p className="text-xs text-slate-400">
-          Claude Telemetry v0.3.1
+          Claude Telemetry v0.4.0
         </p>
         <p className="mt-1 text-xs text-slate-500">
           Open-source centralized token usage tracking for Claude Code.

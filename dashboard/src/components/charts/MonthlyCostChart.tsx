@@ -50,7 +50,7 @@ export function MonthlyCostChart({ data }: MonthlyCostChartProps) {
     .map(([month, cost]) => ({ month, cost }));
 
   return (
-    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+    <div className="card p-4">
       <h3 className="mb-4 text-sm font-medium">Monthly Cost</h3>
       <ResponsiveContainer width="100%" height={200}>
         <BarChart data={monthly} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
