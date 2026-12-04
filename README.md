@@ -41,7 +41,7 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - Cross-machine usage pace comparison
 - Model mix analysis (Opus/Sonnet/Haiku breakdown)
 - Reasoning effort breakdown (low → max) per model and per machine, read directly from Claude Code transcripts
-- Supabase Auth (magic link login) with email whitelist
+- Sign in with a code from your Telegram bot, or a Supabase magic link; email whitelist
 - Cloudflare Workers proxy (zero exposed keys in frontend)
 - Deploy page with copy-paste agent install commands
 - Statusline auto-setup for rate limit tracking
@@ -94,10 +94,7 @@ npx wrangler pages deploy dist
 ### Step 3 — Agent (each PC)
 
 ```bash
-# Prerequisites
-npm install -g ccusage ccost
-
-# Install
+# Install (Python 3.11+; Node.js and ccusage are included)
 pip install cc-telemetry
 
 # Setup wizard (configures hooks, MCP, statusline, daemon — all in one)
@@ -230,7 +227,7 @@ After these 3 steps, nothing remains — no data, no services, no secrets.
 | Agent | Python 3.11+, ccusage | Local (each PC) |
 | Dashboard | React 18, Vite, TailwindCSS, Recharts | Cloudflare Pages |
 | Database | PostgreSQL | Supabase (free tier) |
-| Auth | Magic Link | Supabase Auth |
+| Auth | Telegram code or magic link | Supabase Auth |
 | API Proxy | Pages Functions | Cloudflare Workers |
 
 ## Support
