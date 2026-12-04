@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import { summarize, useVersions } from "../../hooks/useVersions";
 import {
   IconBulb,
   IconCalendar,
@@ -48,7 +49,26 @@ const NAV_GROUPS: Array<{ label: string; items: NavItem[] }> = [
   },
 ];
 
-export const APP_VERSION = "0.4.0";
+export const APP_VERSION = __APP_VERSION__;
+
+/** "v0.4.0 · up to date" in green, or the new version in amber (links to Settings). */
+function VersionLine() {
+  const info = useVersions();
+  const s = info && summarize(info);
+  const latest = info?.latest?.version;
+  if (!s || !latest) return <p className="text-[10px] text-slate-500">v{APP_VERSION}</p>;
+  return (
+    <a
+      href="#settings"
+      title={s.outdated ? "Something is out of date. Open Settings → Versions." : "Dashboard, database and agents are up to date."}
+      className="flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-300"
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${s.outdated ? "bg-amber-400" : "bg-emerald-400"}`} />
+      v{APP_VERSION}
+      <span className={s.outdated ? "text-amber-300" : "text-emerald-400/80"}>· {s.outdated ? `${latest} available` : "up to date"}</span>
+    </a>
+  );
+}
 
 export function Brand() {
   return (
@@ -58,7 +78,7 @@ export function Brand() {
       </div>
       <div className="leading-tight">
         <p className="text-sm font-semibold tracking-tight text-white">Claude Telemetry</p>
-        <p className="text-[10px] text-slate-500">v{APP_VERSION}</p>
+        <VersionLine />
       </div>
     </div>
   );

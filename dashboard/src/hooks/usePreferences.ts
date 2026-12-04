@@ -19,7 +19,7 @@ const DEFAULT_PREFS: UserPreferences = {
   notifications: {
     webhook_url: null,
     webhook_enabled: false,
-    types: { project_budget: true, rate_limit: true, subscription: true },
+    types: { project_budget: true, rate_limit: true, subscription: true, release: true },
   },
   updated_at: "",
 };

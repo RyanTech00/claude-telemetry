@@ -75,6 +75,9 @@ def _run_hook_sync(config: dict[str, Any], logger: logging.Logger) -> None:
         "hostname": _platform.node(),
     }, on_conflict="id").execute()
 
+    from .updater import report_version
+    report_version(client, machine_id)
+
     results: dict[str, int] = {}
 
     # Daily usage (incremental)
