@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { ago, resetLabel, type PlanLimit, type RateLimitView } from "../lib/rateLimits";
 import { SubscriptionLine } from "./Subscription";
 
@@ -37,6 +38,17 @@ function LimitRow({ limit }: { limit: PlanLimit }) {
   );
 }
 
+/** "3 min ago" that keeps itself current, without redrawing the card around it. */
+function Ago({ date }: { date: Date }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, [date]);
+  return <span title={date.toLocaleString()}>{ago(date, now)}</span>;
+}
+
 /** The Claude app's "Plan usage limits", plus where this week's usage went. */
 export function PlanLimits({
   view,
@@ -64,7 +76,7 @@ export function PlanLimits({
         <h3 className="text-sm font-medium text-white">Plan usage limits</h3>
         <span className="text-[11px] text-slate-500">
           {view.fromClaude ? "from Claude" : "from the status line"}
-          {view.updatedAt && ` · updated ${ago(view.updatedAt)}`}
+          {view.updatedAt && <> · updated <Ago date={view.updatedAt} /></>}
           {showLink && (
             <a href="#limits" className="ml-2 text-sky-400 hover:text-sky-300">
               Details →

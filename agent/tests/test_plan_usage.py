@@ -256,7 +256,7 @@ class TestSubscription:
         assert r["details"]["subscription"]["plan"] == "Max 5x"
         assert http.urls() == [plan_usage.USAGE_URL, plan_usage.PROFILE_URL, plan_usage.ACCOUNT_URL]
         http.calls.clear()
-        r = plan_usage.read_plan_usage()
+        r = plan_usage.read_plan_usage(max_age_s=0)  # a fresh reading, not the shared one
         assert r["details"]["subscription"]["status"] == "active", "served from the cache"
         assert http.urls() == [plan_usage.USAGE_URL]
 

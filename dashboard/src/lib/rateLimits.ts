@@ -64,9 +64,21 @@ function limitLabel(kind: string, model: string | null, surface: string | null):
   return kind.replace(/_/g, " ");
 }
 
+/**
+ * When a reading was last known to be right: when it was taken, or later, when the
+ * agent asked Claude again and nothing had changed (details.checked_at).
+ */
+export function readingTime(row: Record<string, unknown> | undefined): number | null {
+  if (!row) return null;
+  const taken = date(row.timestamp)?.getTime();
+  if (taken == null) return null;
+  const checked = date((row.details as { checked_at?: unknown } | null | undefined)?.checked_at)?.getTime();
+  return checked != null && checked > taken ? checked : taken;
+}
+
 export function rateLimitView(row: Record<string, unknown> | undefined, now = Date.now()): RateLimitView {
   if (!row) return EMPTY;
-  const t = date(row.timestamp)?.getTime();
+  const t = readingTime(row);
   if (t == null) return EMPTY;
   const age = now - t;
   const fromClaude = row.source === "claude";
