@@ -53,6 +53,7 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - **Webhook notifications** — Discord/Slack alerts for budget and rate limit thresholds
 - **Setup wizard** (`cc-telemetry setup`) — one command configures hooks, MCP, statusline, daemon
 - **Doctor** (`cc-telemetry doctor`) — 10-point health check for all components
+- **Data retention policy** — daily cleanup keeps the database inside the Supabase free tier, with storage usage in Settings
 
 ## Quick Start
 
@@ -67,6 +68,7 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
    4. [`supabase/migrations/004_blocks.sql`](supabase/migrations/004_blocks.sql)
    5. [`supabase/migrations/005_notifications.sql`](supabase/migrations/005_notifications.sql)
    6. [`supabase/migrations/006_effort_usage.sql`](supabase/migrations/006_effort_usage.sql)
+   7. [`supabase/migrations/007_retention_and_fixes.sql`](supabase/migrations/007_retention_and_fixes.sql)
 4. Authentication > URL Configuration:
    - **Site URL:** `https://your-app.pages.dev`
    - **Redirect URLs:** add same URL
@@ -251,7 +253,7 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.3.1** — statusLine fix, hook script migration, doctor timeout fix.
+Latest: **v0.4.0** — data retention policy, reasoning effort tracking (thanks to simoosh), shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: apply migrations `006` and `007`, then run `cc-telemetry setup-hooks` once on each machine.
 
 ## License
 
