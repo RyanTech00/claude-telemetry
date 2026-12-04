@@ -46,6 +46,7 @@ let history = [];
 let telegrams = [];
 let prefs;
 let legacyDb = false;
+let limits = [10, 20]; // latest 5-hour and weekly %
 globalThis.fetch = async (input, init = {}) => {
   const url = new URL(typeof input === "string" ? input : input.url);
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status });
@@ -62,7 +63,7 @@ globalThis.fetch = async (input, init = {}) => {
       if (legacyDb) return json({ code: "42703", message: "column rate_limits.details does not exist" }, 400);
       return json(sub ? [{ details: { limits: [], subscription: sub } }] : []);
     }
-    return json([{ window_5h_percent: 10, window_1w_percent: 20 }]);
+    return json([{ window_5h_percent: limits[0], window_1w_percent: limits[1] }]);
   }
   if (path === "notification_history") {
     if ((init.method ?? "GET") === "POST") { history.push(JSON.parse(init.body)); return json(null, 201); }
@@ -145,6 +146,15 @@ legacyDb = false;
 sub = makeSub(66, { plan: "<b>x</b>" }); reset();
 await run();
 check("plan text is escaped for Telegram", telegrams[0].includes("&lt;b&gt;x&lt;/b&gt;"));
+
+// --- 90% limit alerts remind you of free limit resets
+sub = null; reset(); limits = [95, 92];
+await run();
+const limitMsgs = telegrams.filter((t) => t.includes("rate limit at"));
+check("limit alerts at 90%+ mention free limit resets (5-hour and weekly)", limitMsgs.length === 2 &&
+  limitMsgs.every((t) => t.includes("free limit resets") && t.includes("<b>Settings → Usage</b>")) &&
+  limitMsgs.some((t) => t.includes("5-hour rate limit at <b>95.0%</b>")));
+limits = [10, 20];
 
 console.log(results.join("\n"));
 console.log(`\n${results.length} checks passed`);
