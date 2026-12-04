@@ -66,6 +66,23 @@ def record(data: dict[str, Any], claude_dir: Path | None = None) -> None:
     _trim(path)
 
 
+def _legacy_time(rl: dict[str, Any], mtime: float) -> float | None:
+    """When a pre-0.4.0 line (no "ts") was written, at the latest.
+
+    The file's mtime is not a date for the line: editing the file, or any newer
+    line without limits, moves it. A window's resets_at is: the snapshot was taken
+    before that window reset. Without one there is no safe date, so skip the line.
+    """
+    resets = []
+    for key in ("five_hour", "seven_day"):
+        win = rl.get(key)
+        if isinstance(win, dict) and isinstance(win.get("resets_at"), (int, float)):
+            resets.append(float(win["resets_at"]))
+    if not resets:
+        return None
+    return min(min(resets), mtime)
+
+
 def latest_rate_limits(claude_dir: Path | None = None, tail_bytes: int = 256_000) -> list[dict[str, Any]]:
     """Newest record with rate limits, as RateLimit-shaped dicts (empty if none).
 
@@ -99,7 +116,9 @@ def latest_rate_limits(claude_dir: Path | None = None, tail_bytes: int = 256_000
         five, week = _pct(rl, "five_hour"), _pct(rl, "seven_day")
         if five is None and week is None:
             continue
-        ts = obj.get("ts") if isinstance(obj.get("ts"), (int, float)) else mtime
+        ts = obj.get("ts") if isinstance(obj.get("ts"), (int, float)) else _legacy_time(rl, mtime)
+        if ts is None:
+            continue
         cost = data.get("cost") or {}
         duration_ms = cost.get("total_duration_ms")
         return [{

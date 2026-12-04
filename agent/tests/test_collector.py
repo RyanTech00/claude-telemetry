@@ -135,13 +135,23 @@ class TestCollectRateLimits:
         assert result[0].timestamp.startswith("2026-04-07")
 
     def test_reads_legacy_raw_lines_and_skips_garbage(self, tmp_path: Path) -> None:
-        raw = {"rate_limits": {"five_hour": {"used_percentage": 8}, "seven_day": {"used_percentage": 49}}}
+        raw = {"rate_limits": {
+            "five_hour": {"used_percentage": 8, "resets_at": 1775664000},
+            "seven_day": {"used_percentage": 49, "resets_at": 1775811600},
+        }}
         lines = ["﻿" + json.dumps(raw), "not json", '{"no": "limits"}']
         (tmp_path / "statusline.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
         result = collect_rate_limits(tmp_path)
         assert result is not None
         assert result[0].window_5h_percent == 8
         assert result[0].window_1w_percent == 49
+        # Dated by when its window reset (2026-04-08 16:00 UTC), not by the file's mtime.
+        assert result[0].timestamp.startswith("2026-04-08T16:00")
+
+    def test_legacy_line_without_reset_time_is_ignored(self, tmp_path: Path) -> None:
+        raw = {"rate_limits": {"five_hour": {"used_percentage": 8}, "seven_day": {"used_percentage": 49}}}
+        (tmp_path / "statusline.jsonl").write_text(json.dumps(raw) + "\n", encoding="utf-8")
+        assert collect_rate_limits(tmp_path) is None
 
     def test_ccusage_called_with_claude_subcommand(self) -> None:
         with patch("claude_telemetry.collector._run_command", return_value='{"projects": {}}') as run:
