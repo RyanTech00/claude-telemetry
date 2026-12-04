@@ -12,7 +12,7 @@ from typing import Any
 
 from .config import CONFIG_DIR, load_config
 from .collector import collect_daily_usage, collect_session_usage, collect_rate_limits, collect_blocks_usage
-from .effort import collect_effort_usage
+from .effort import collect_effort_usage, since_from_last_sync
 from .extras import read_stats_cache
 from .logging_config import get_rotating_handler, LOG_FMT
 
@@ -35,7 +35,7 @@ def _setup_logging(verbose: bool = False) -> None:
         logger.addHandler(stream_handler)
 
 
-def _run_sync_cycle(config: dict[str, Any]) -> dict[str, int]:
+def _run_sync_cycle(config: dict[str, Any], interval_minutes: int | None = None) -> dict[str, int]:
     """Run one full sync cycle. Returns {source: records_upserted}."""
     from supabase import create_client
     from .sync import sync_daily_usage, sync_effort_usage, sync_sessions, sync_rate_limits, sync_stats_extra, sync_blocks
@@ -53,6 +53,16 @@ def _run_sync_cycle(config: dict[str, Any]) -> dict[str, int]:
         "api_key": config.get("api_key", ""),
         "hostname": _platform.node(),
     }, on_conflict="id").execute()
+
+    # Report the effective sync interval so the dashboard can tell "Online" from
+    # "Idle" correctly (needs migration 007; ignored on older schemas).
+    if interval_minutes:
+        try:
+            client.table("machines").update(
+                {"sync_interval_minutes": interval_minutes}
+            ).eq("id", machine_id).execute()
+        except Exception as e:  # column missing before migration 007
+            logger.debug("Could not report sync interval: %s", e)
 
     # Daily usage
     since = None
@@ -77,7 +87,7 @@ def _run_sync_cycle(config: dict[str, Any]) -> dict[str, int]:
     # Effort usage (read directly from transcripts)
     claude_dir = Path(config.get("claude_data_dir", str(Path.home() / ".claude")))
     last_effort = config.get("last_sync", {}).get("effort_usage")
-    effort = collect_effort_usage(claude_dir, since=last_effort[:10] if last_effort else None)
+    effort = collect_effort_usage(claude_dir, since=since_from_last_sync(last_effort))
     if effort:
         r = sync_effort_usage(effort, machine_id, client)
         results["effort_usage"] = r.records_upserted
@@ -148,7 +158,7 @@ def run_daemon(interval_minutes: int = 15, verbose: bool = False) -> None:
             config = load_config()
             logger.info("Starting sync cycle...")
 
-            results = _run_sync_cycle(config)
+            results = _run_sync_cycle(config, interval_minutes)
 
             total = sum(results.values())
             logger.info(

@@ -9,7 +9,7 @@ those entries into daily (project, model, effort) buckets.
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from .collector import _session_id_to_project
@@ -27,6 +27,22 @@ def _local_date(timestamp: str) -> str | None:
     if dt.tzinfo is not None:
         dt = dt.astimezone()
     return dt.date().isoformat()
+
+
+def since_from_last_sync(last_sync: str | None) -> str | None:
+    """Turn a stored ``last_sync`` timestamp (UTC ISO-8601) into a safe local ``since`` date.
+
+    ``last_sync[:10]`` is the *UTC* date, which for timezones behind UTC can already be
+    the next local day: the rest of the current local day would then be skipped and its
+    total never completed. Use the local date of the last sync, minus one day of margin
+    (records are full-day totals, so re-sending a day is harmless).
+    """
+    if not last_sync:
+        return None
+    local = _local_date(last_sync)
+    if local is None:
+        return None
+    return (date.fromisoformat(local) - timedelta(days=1)).isoformat()
 
 
 def collect_effort_usage(claude_dir: Path, since: str | None = None) -> list[EffortUsage]:
