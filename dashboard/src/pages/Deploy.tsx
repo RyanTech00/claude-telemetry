@@ -46,11 +46,8 @@ function getCommands(
     {
       step: "1",
       label: "Install",
-      code: [
-        "npm install -g ccusage ccost",
-        "pip install cc-telemetry",
-      ].join("\n"),
-      warning: "Requires Node.js 18+ and Python 3.11+.",
+      code: "pip install cc-telemetry",
+      warning: "Requires Python 3.11+. Node.js and ccusage come with it, nothing else to install.",
     },
     {
       step: "2",
