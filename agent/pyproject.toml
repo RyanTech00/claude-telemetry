@@ -49,3 +49,5 @@ dev = [
     "pytest-cov>=5.0",
     "build",
 ]
+[tool.pytest.ini_options]
+markers = ["real_plan_usage: run the real plan_usage.read_plan_usage (with fakes for HTTP)"]

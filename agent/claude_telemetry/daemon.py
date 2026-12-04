@@ -94,8 +94,8 @@ def _run_sync_cycle(config: dict[str, Any], interval_minutes: int | None = None)
         for err in r.errors:
             logger.warning("effort_usage error: %s", err)
 
-    # Rate limits (from the status line log)
-    rate_data = collect_rate_limits(claude_dir)
+    # Plan limits (Claude's usage source, else the status line log)
+    rate_data = collect_rate_limits(claude_dir, plan_usage=config.get("features", {}).get("plan_usage", True))
     if rate_data:
         r = sync_rate_limits(rate_data, machine_id, client)
         results["rate_limits"] = r.records_upserted

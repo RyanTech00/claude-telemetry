@@ -17,12 +17,14 @@ import { Machines } from "./pages/Machines";
 import { Deploy } from "./pages/Deploy";
 import { Sessions } from "./pages/Sessions";
 import { Insights } from "./pages/Insights";
+import { Limits } from "./pages/Limits";
 import { Settings } from "./pages/Settings";
 
 const PAGE_TITLES: Record<string, string> = {
   overview: "Overview",
   daily: "Daily Usage",
   blocks: "5-Hour Blocks",
+  limits: "Plan Limits",
   projects: "Projects",
   models: "Models",
   machines: "Machines",
@@ -36,6 +38,8 @@ function PageRouter({ page }: { page: string }) {
   switch (page) {
     case "daily":
       return <Daily />;
+    case "limits":
+      return <Limits />;
     case "blocks":
       return <Blocks />;
     case "projects":

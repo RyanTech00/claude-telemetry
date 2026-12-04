@@ -60,9 +60,9 @@ def _run_hook_sync(config: dict[str, Any], logger: logging.Logger) -> None:
 
     from supabase import create_client
 
-    from .collector import collect_daily_usage, collect_session_usage, collect_blocks_usage
+    from .collector import collect_daily_usage, collect_session_usage, collect_blocks_usage, collect_rate_limits
     from .effort import collect_effort_usage, since_from_last_sync
-    from .sync import sync_daily_usage, sync_effort_usage, sync_sessions, sync_blocks
+    from .sync import sync_daily_usage, sync_effort_usage, sync_sessions, sync_blocks, sync_rate_limits
 
     machine_id = config["machine_id"]
     client = create_client(config["supabase_url"], config["supabase_service_key"])
@@ -104,6 +104,12 @@ def _run_hook_sync(config: dict[str, Any], logger: logging.Logger) -> None:
     if effort:
         r = sync_effort_usage(effort, machine_id, client)
         results["effort_usage"] = r.records_upserted
+
+    # Plan limits: fresh after every answer, so the dashboard and alerts keep up.
+    rate_data = collect_rate_limits(claude_dir, plan_usage=config.get("features", {}).get("plan_usage", True))
+    if rate_data:
+        r = sync_rate_limits(rate_data, machine_id, client)
+        results["rate_limits"] = r.records_upserted
 
     total = sum(results.values())
     logger.info(
