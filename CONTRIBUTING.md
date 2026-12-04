@@ -18,6 +18,9 @@
 - Fill in the PR template
 - Wait for review — PRs require 1 approval before merge
 
+### Credit
+Every merged pull request is credited: in the [Contributors](README.md#contributors) list of the README, in the release notes of the version it ships in, and on the [docs site](https://claude-telemetry.ryanbarbosa.com/contributors). Your commits keep your name, so GitHub counts them as yours too.
+
 ### Accepted
 - Bug fixes, new charts/pages, agent improvements, docs, performance
 

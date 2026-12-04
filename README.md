@@ -236,6 +236,16 @@ After these 3 steps, nothing remains — no data, no services, no secrets.
 | Auth | Telegram code or magic link | Supabase Auth |
 | API Proxy | Pages Functions | Cloudflare Workers |
 
+## Contributors
+
+Thank you to everyone who made claude-telemetry better:
+
+| | Contributor | Contribution | Version |
+|---|---|---|---|
+| <img src="https://github.com/simoosh.png?size=80" width="40" height="40" alt="simoosh" /> | [@simoosh](https://github.com/simoosh) | Reasoning effort tracking per model and per machine ([#6](https://github.com/RyanTech00/claude-telemetry/pull/6)) | v0.4.0 |
+
+Want to be on this list? See [CONTRIBUTING.md](CONTRIBUTING.md). Every merged pull request is credited here, in the release notes and on the [docs site](https://claude-telemetry.ryanbarbosa.com/contributors).
+
 ## Support
 
 If this tool saved you from rate limit blindness, consider buying me a coffee:
