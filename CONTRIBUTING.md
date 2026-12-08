@@ -30,4 +30,4 @@ Every merged pull request is credited: in the [Contributors](README.md#contribut
 - Breaking changes without migration
 
 ## Questions?
-Open a Discussion or email ryan@ryanbarbosa.com
+Open a Discussion or an issue. For a security problem, see [SECURITY.md](SECURITY.md).

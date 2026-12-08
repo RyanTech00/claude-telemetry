@@ -189,14 +189,16 @@ Coming from the Python agent (0.4.x)? `pip install -U cc-telemetry` installs the
 
 ## Security
 
-- **Dashboard access**: Only emails listed in `ALLOWED_EMAILS` can log in. Set via:
+- **Dashboard access**: only emails listed in `ALLOWED_EMAILS` can sign in and use the API; every `/api` call checks it. Without it nobody gets in (it fails closed). Set via:
   ```bash
   npx wrangler pages secret put ALLOWED_EMAILS
   # value: "you@email.com" or "you@email.com,teammate@email.com"
   ```
-- **API proxy**: All Supabase keys are server-side only (Cloudflare Workers). Zero secrets in the browser bundle.
-- **Agent auth**: Each machine uses a unique API key stored locally in `~/.claude-telemetry/config.json`.
-- **RLS**: Row-Level Security ensures each user only sees their own machines and data.
+- **Supabase sign-ups**: turn off *Authentication → Sign In / Providers → Allow new users to sign up*. The dashboard creates the accounts it needs for allowed emails itself.
+- **API proxy**: All Supabase keys are server-side only (Cloudflare Pages Functions). Zero secrets in the browser bundle, and the browser gets a strict Content-Security-Policy.
+- **Agents**: the config (`~/.claude-telemetry/config.json`) holds the service key and is readable only by you. `setup --non-interactive` reads the key from `CC_TELEMETRY_SUPABASE_KEY`, so it stays out of the process list. Agents call Supabase over HTTPS only and don't follow redirects with the key.
+- **Database**: Row-Level Security on every table, and the `anon` / `authenticated` roles have no access at all; only the service key reads or writes.
+- **Reporting a problem**: see [SECURITY.md](SECURITY.md).
 
 ## Uninstall
 
