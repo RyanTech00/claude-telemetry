@@ -73,6 +73,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
    7. [`supabase/migrations/007_retention_and_fixes.sql`](supabase/migrations/007_retention_and_fixes.sql)
    8. [`supabase/migrations/008_plan_usage.sql`](supabase/migrations/008_plan_usage.sql)
    9. [`supabase/migrations/009_versions_and_updates.sql`](supabase/migrations/009_versions_and_updates.sql)
+   10. [`supabase/migrations/010_app_settings.sql`](supabase/migrations/010_app_settings.sql)
 
    Or skip this step: once the dashboard is up and you've signed in, *Settings → Database* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
@@ -90,7 +91,7 @@ npx wrangler pages project create claude-telemetry
 npx wrangler pages secret put SUPABASE_URL        # paste Project URL
 npx wrangler pages secret put SUPABASE_SERVICE_KEY # paste service_role key
 npx wrangler pages secret put ALLOWED_EMAILS       # e.g. "you@email.com,friend@email.com"
-npx wrangler pages secret put CRON_SECRET          # random string for webhook cron auth
+npx wrangler pages secret put CRON_SECRET          # random string, for an external scheduler (optional from 0.5.1)
 # Optional, for forks: follow your own releases (default RyanTech00/claude-telemetry)
 # npx wrangler pages secret put GITHUB_REPO        # e.g. "you/claude-telemetry"
 # Optional: a GitHub token with no scopes, so release checks never hit the anonymous API limit

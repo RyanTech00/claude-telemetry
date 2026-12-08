@@ -10,6 +10,8 @@ const PUBLIC_PATHS = [
   "/api/auth/me",
   "/api/auth/telegram",
   "/api/cron-check-notifications",
+  // Agents asking for the alert checks: checked against the machine's own key.
+  "/api/agent-check",
   // Telegram button presses: checked against the secret Telegram sends with each call.
   "/api/telegram-webhook",
 ];

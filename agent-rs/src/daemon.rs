@@ -7,6 +7,7 @@
 //! Like the Python daemon there is no single-instance lock: the service runs
 //! one, and the hook debounces itself (`hook_sync.rs`).
 
+use crate::alerts_check::AlertsCheck;
 use crate::config::{self, Config};
 use crate::limits_watch::LimitsWatcher;
 use crate::logging;
@@ -102,6 +103,9 @@ pub trait Host {
     /// A requested update was installed: restart.
     fn check_update(&mut self, config: &Config) -> bool;
     fn tick_limits(&mut self, config: &Config);
+    /// Once a minute: ask the dashboard for its alert checks when it is time
+    /// (every 15 minutes, see `alerts_check`).
+    fn tick_alerts(&mut self, _config: &Config) {}
     /// Once a minute: leftovers of an update; true when this program was
     /// replaced on disk (by hand or by pip) and should restart on it.
     fn housekeeping(&mut self) -> bool {
@@ -160,6 +164,7 @@ pub fn wait(host: &mut dyn Host, seconds: f64) -> Option<Exit> {
                     return Some(Exit::Restart);
                 }
                 host.tick_limits(&c);
+                host.tick_alerts(&c);
             }
             Err(e) => logging::debug(&format!("Update check skipped: {e}")),
         }
@@ -330,6 +335,7 @@ impl BinaryWatch {
 struct RealHost {
     t0: Instant,
     watcher: LimitsWatcher,
+    alerts: AlertsCheck,
     verbose: bool,
     announced: std::cell::Cell<bool>,
     cleaned: bool,
@@ -371,6 +377,11 @@ impl Host for RealHost {
 
     fn tick_limits(&mut self, config: &Config) {
         let _ = self.watcher.tick(config);
+    }
+
+    fn tick_alerts(&mut self, config: &Config) {
+        let now = self.now();
+        self.alerts.tick(now, config, &mut crate::alerts_check::ask);
     }
 
     fn housekeeping(&mut self) -> bool {
@@ -425,6 +436,7 @@ pub fn run_daemon(interval_minutes: u64, verbose: bool) -> i32 {
     let mut host = RealHost {
         t0: Instant::now(),
         watcher: LimitsWatcher::new(),
+        alerts: AlertsCheck::new(),
         verbose,
         announced: std::cell::Cell::new(false),
         cleaned: false,

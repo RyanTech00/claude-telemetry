@@ -1,7 +1,8 @@
 /**
- * POST /api/cron/check-notifications
+ * POST /api/cron-check-notifications
  *
- * Runs every 15 min via external cron. Checks:
+ * Runs every 15 min: from the agents (POST /api/agent-check, from 0.5.1), or
+ * from an external scheduler with the X-Cron-Secret header. Checks:
  *   1. Any project at 90%+ of monthly budget
  *   2. Rate limit (5h or weekly) at 90%+
  *   3. The Claude plan: renews in 3 days / within a day (one reminder each per
@@ -22,7 +23,7 @@ import { loadMachines } from "../_shared/agentUpdates";
 import { compareVersions, latestRelease, releaseMessage, type Release } from "../_shared/releases";
 import { ensureWebhook } from "../_shared/telegramWebhook";
 
-interface Env {
+export interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
   CRON_SECRET?: string;
@@ -357,20 +358,17 @@ async function loadUsers(env: Env): Promise<UserRow[]> {
   return Array.isArray(without) ? (without as UserRow[]) : [];
 }
 
-export const onRequestPost: PagesFunction<Env> = async (context) => {
-  // Auth
-  if (context.env.CRON_SECRET) {
-    if (context.request.headers.get("X-Cron-Secret") !== context.env.CRON_SECRET) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
-  }
+export interface ChecksResult {
+  ok: true;
+  users_checked: number;
+  notifications_sent: number;
+  retention: unknown;
+}
 
-  const users = await loadUsers(context.env);
-  const release = await latestRelease(context.env);
-  const origin = new URL(context.request.url).origin;
+/** Everything one run does: alerts on every channel, then the daily retention. */
+export async function runChecks(env: Env, origin: string): Promise<ChecksResult> {
+  const users = await loadUsers(env);
+  const release = await latestRelease(env);
 
   let totalSent = 0;
 
@@ -382,15 +380,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     if (!webhookOn && !telegramOn) continue;
 
     // Chats linked before the webhook existed get it here, so the update button works.
-    if (telegramOn && tg) user.telegram = (await ensureWebhook(context.env, user.user_id, tg, origin)) ?? tg;
+    if (telegramOn && tg) user.telegram = (await ensureWebhook(env, user.user_id, tg, origin)) ?? tg;
 
-    const alerts = await checkAlerts(context.env, user, release);
+    const alerts = await checkAlerts(env, user, release);
 
     for (const alert of alerts) {
       // Renewal reminders and releases go out once; everything else at most once a day.
       const once = alert.type.startsWith("subscription_renews_") || alert.type.startsWith("release_");
       const since = once ? new Date(Date.now() - 400 * DAY_MS).toISOString() : `${todayISO()}T00:00:00Z`;
-      if (await alreadySent(context.env, user.user_id, alert.type, since)) continue;
+      if (await alreadySent(env, user.user_id, alert.type, since)) continue;
 
       const channels: Array<[string, () => Promise<boolean>]> = [];
       if (webhookOn) channels.push(["webhook", () => sendWebhook(notif.webhook_url as string, alert)]);
@@ -398,7 +396,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
       for (const [channel, send] of channels) {
         if (!(await send())) continue;
-        await supabaseInsert(context.env, "notification_history", {
+        await supabaseInsert(env, "notification_history", {
           user_id: user.user_id,
           type: alert.type,
           title: alert.title,
@@ -413,12 +411,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   // Data retention (daily; harmless on databases without migration 007).
   let retention: unknown = null;
   try {
-    const res = await fetch(`${context.env.SUPABASE_URL}/rest/v1/rpc/apply_retention`, {
+    const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/apply_retention`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        apikey: context.env.SUPABASE_SERVICE_KEY,
-        Authorization: `Bearer ${context.env.SUPABASE_SERVICE_KEY}`,
+        apikey: env.SUPABASE_SERVICE_KEY,
+        Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
       },
       body: JSON.stringify({ p_force: false }),
     });
@@ -427,8 +425,18 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
     retention = { error: String(e) };
   }
 
-  return new Response(
-    JSON.stringify({ ok: true, users_checked: users.length, notifications_sent: totalSent, retention }),
-    { headers: { "Content-Type": "application/json" } },
-  );
+  return { ok: true, users_checked: users.length, notifications_sent: totalSent, retention };
+}
+
+export const onRequestPost: PagesFunction<Env> = async (context) => {
+  if (context.env.CRON_SECRET) {
+    if (context.request.headers.get("X-Cron-Secret") !== context.env.CRON_SECRET) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+  }
+  const result = await runChecks(context.env, new URL(context.request.url).origin);
+  return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
 };
