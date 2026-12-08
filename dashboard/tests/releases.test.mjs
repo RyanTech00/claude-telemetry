@@ -238,7 +238,11 @@ check("... the button is removed from the message (release notes link stays)",
 const reply = tgCalls("sendMessage")[0]?.body;
 check("... and the chat is told what happens, as a reply",
   reply?.chat_id === 42 && reply.reply_parameters?.message_id === 77 && reply.text.includes("Updating desktop to 0.5.0") &&
-  reply.text.includes("laptop runs an agent older than 0.4.0") && reply.text.includes("redeploy it for 0.5.0"));
+  reply.text.includes("laptop runs an agent older than 0.4.0"));
+// The redeploy hint shows only while the dashboard is behind the release (0.5.0 here).
+const dashVersion = JSON.parse(readFileSync(`${repo}/dashboard/package.json`, "utf8")).version;
+check("... with a redeploy hint only while the dashboard is behind",
+  dashVersion === "0.5.0" ? !reply.text.includes("redeploy") : reply.text.includes("redeploy it for 0.5.0"));
 w.tg = [];
 await press("upd:0.5.0");
 check("webhook: pressing again asks nothing new", w.updates.length === 1 && answers()[0].includes("desktop is already updating") && tgCalls("editMessageReplyMarkup").length === 0);
@@ -339,10 +343,14 @@ await rel.latestRelease({});
 check("... and nothing is sent without one", w.githubAuth === null);
 
 // ---------------------------------------------------------------- one version everywhere
+// From 0.5.0 the release is the native agent (agent-rs); agent/ is the old Python
+// agent, kept for 0.4.x fixes only, so it has its own version.
 const dash = JSON.parse(readFileSync(`${repo}/dashboard/package.json`, "utf8")).version;
+const crate = /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(`${repo}/agent-rs/Cargo.toml`, "utf8"))[1];
 const py = /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(`${repo}/agent/pyproject.toml`, "utf8"))[1];
 const init = /__version__\s*=\s*"([^"]+)"/.exec(readFileSync(`${repo}/agent/claude_telemetry/__init__.py`, "utf8"))[1];
-check(`dashboard, agent package and agent code share one version (${dash})`, dash === py && py === init);
+check(`dashboard and native agent share one version (${dash})`, dash === crate);
+check(`the Python agent's package and code agree (${py})`, py === init);
 
 console.log(results.join("\n"));
 console.log(`\n${results.length} checks passed`);

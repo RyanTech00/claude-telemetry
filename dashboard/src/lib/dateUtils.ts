@@ -10,7 +10,8 @@ export function today(): string {
 
 export function rangeToDate(range: string): { start: string; end: string } {
   const days = range === "7d" ? 7 : range === "90d" ? 90 : 30;
-  return { start: daysAgo(days), end: today() };
+  // "30d" is today and the 29 days before it: 30 days, not 31.
+  return { start: daysAgo(days - 1), end: today() };
 }
 
 export interface WeeklyData {

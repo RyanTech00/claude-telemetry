@@ -25,7 +25,7 @@ function formatTime(iso: string): string {
 
 function rangeToDate(r: string) {
   const days = r === "3d" ? 3 : r === "7d" ? 7 : r === "30d" ? 30 : 7;
-  return { start: daysAgo(days), end: today() };
+  return { start: daysAgo(days - 1), end: today() };
 }
 
 export function Blocks() {

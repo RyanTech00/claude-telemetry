@@ -9,7 +9,7 @@
 **Centralized Claude Code usage tracking across multiple PCs**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11+-yellow.svg)](https://python.org)
+[![Rust](https://img.shields.io/badge/Agent-Rust-dea584.svg)](https://www.rust-lang.org)
 [![React 18](https://img.shields.io/badge/React-18-61dafb.svg)](https://react.dev)
 [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-1f6feb.svg)](https://deepwiki.com/RyanTech00/claude-telemetry)
 [![Cloudflare Pages](https://img.shields.io/badge/Cloudflare-Pages-f38020.svg)](https://pages.cloudflare.com)
@@ -23,9 +23,9 @@
 
 CLI tools like [ccusage](https://github.com/ryoppippi/ccusage) and ccost are single-machine. If you use Claude Code across multiple PCs, you have no unified view of your total spending.
 
-**claude-telemetry** solves this with an Elastic/Wazuh-style architecture: a lightweight Python agent on each PC auto-syncs usage data to a central Supabase database, and a React dashboard shows everything aggregated with filters by machine, project, model, and time period.
+**claude-telemetry** solves this with an Elastic/Wazuh-style architecture: a lightweight native agent on each PC (one ~3 MB binary, no Python or Node.js) auto-syncs usage data to a central Supabase database, and a React dashboard shows everything aggregated with filters by machine, project, model, and time period.
 
-The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing/pricing layer and focuses only on multi-PC aggregation and centralized sync.
+The agent reads Claude Code's JSONL logs itself and prices them with the same rules as [ccusage](https://github.com/ryoppippi/ccusage) (deduplication, LiteLLM prices, long-context and fast-mode rates), so its numbers match ccusage's without running it. It syncs after every Claude Code answer through hooks, with the daemon as a backup.
 
 ## Features
 
@@ -46,7 +46,7 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - Deploy page with copy-paste agent install commands
 - Statusline auto-setup for rate limit tracking
 - Export data as CSV/JSON
-- Uses existing tools (ccusage) — no custom JSONL parsing
+- **Native agent** — one small binary per OS that reads and prices the logs itself, with the same results as ccusage
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
 - **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
@@ -102,8 +102,13 @@ npx wrangler pages deploy dist
 ### Step 3 — Agent (each PC)
 
 ```bash
-# Install (Python 3.11+; Node.js and ccusage are included)
-pip install cc-telemetry
+# Install: one small native binary, no Python or Node.js needed. Pick one:
+pip install cc-telemetry                 # PyPI wheel with the binary inside
+cargo binstall cc-telemetry              # or: cargo install cc-telemetry
+# Linux/macOS:
+curl -fsSL https://github.com/RyanTech00/claude-telemetry/releases/latest/download/install.sh | sh
+# Windows (PowerShell):
+irm https://github.com/RyanTech00/claude-telemetry/releases/latest/download/install.ps1 | iex
 
 # Setup wizard (configures hooks, MCP, statusline, daemon — all in one)
 cc-telemetry setup
@@ -117,13 +122,13 @@ cc-telemetry doctor
 
 ```bash
 git clone https://github.com/RyanTech00/claude-telemetry.git
-cd claude-telemetry/agent
-python3 -m venv venv
-source venv/bin/activate  # Windows: .\venv\Scripts\Activate
-pip install -e .
+cd claude-telemetry/agent-rs
+cargo install --path .
 cc-telemetry setup
 ```
 </details>
+
+Coming from the Python agent (0.4.x)? `pip install -U cc-telemetry` installs the native one, and `cc-telemetry migrate` points the service, hooks, status line and MCP server at it (it also runs by itself the first time).
 
 ## Architecture
 
@@ -209,9 +214,10 @@ cc-telemetry uninstall
 # Windows: rd /s /q %USERPROFILE%\.claude-telemetry
 # Linux/macOS: rm -rf ~/.claude-telemetry
 
-# Remove the package
-pip uninstall cc-telemetry
-# Delete the repo folder
+# Remove the binary, the way you installed it
+pip uninstall cc-telemetry        # pip
+cargo uninstall cc-telemetry      # cargo
+# install script: it lives in ~/.claude-telemetry/bin, removed with the folder above
 ```
 
 **Step 2 — Delete Cloudflare Pages**
@@ -232,7 +238,7 @@ After these 3 steps, nothing remains — no data, no services, no secrets.
 
 | Component | Technology | Hosting |
 |---|---|---|
-| Agent | Python 3.11+, ccusage | Local (each PC) |
+| Agent | Rust, one native binary per OS (no Python or Node.js) | Local (each PC) |
 | Dashboard | React 18, Vite, TailwindCSS, Recharts | Cloudflare Pages |
 | Database | PostgreSQL | Supabase (free tier) |
 | Auth | Telegram code or magic link | Supabase Auth |
@@ -270,7 +276,9 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.4.1** — bug fixes: the MCP server starts again (v0.4.0 had a SyntaxError in `mcp_server.py`), session project names with ccusage 20, daily usage no longer lost in timezones behind UTC, projects that map to one name are added up instead of keeping the biggest, the daemon survives a half-written config, `cc-telemetry sync` exits 1 when an upload fails, `doctor` checks that the MCP server starts, and the MCP rate limits show every machine. Upgrade with `pip install -U cc-telemetry`.
+Latest: **v0.5.0** — the native agent. The agent is now one small Rust binary per OS (about 3 MB) instead of a Python package: it reads and prices Claude Code's logs itself (same numbers as ccusage, without running it), so Python and Node.js are no longer needed. Install it with `pip`, `cargo binstall`, or the one-line script for Windows, macOS and Linux. `cc-telemetry migrate` moves an existing 0.4.x machine over: service, hooks, status line and MCP server (it also runs by itself the first time). The dashboard reads the latest release from the GitHub feed when the API rate limit is hit.
+
+v0.4.1 — bug fixes: the MCP server starts again (v0.4.0 had a SyntaxError in `mcp_server.py`), session project names with ccusage 20, daily usage no longer lost in timezones behind UTC, projects that map to one name are added up instead of keeping the biggest, the daemon survives a half-written config, `cc-telemetry sync` exits 1 when an upload fails, `doctor` checks that the MCP server starts, and the MCP rate limits show every machine. Upgrade with `pip install -U cc-telemetry`.
 
 v0.4.0 — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
 
