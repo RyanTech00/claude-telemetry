@@ -50,6 +50,7 @@ pub fn main(args: Vec<String>) -> i32 {
     } else {
         &args[1..]
     };
+    crate::setup::before_command(args.first().map(String::as_str));
     match args.first().map(String::as_str) {
         Some("--version" | "-V" | "version") => {
             println!("cc-telemetry, version {}", crate::util::VERSION);
