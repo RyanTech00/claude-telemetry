@@ -600,8 +600,31 @@ pub fn cmd_status(args: &[String]) -> i32 {
 // ---------------------------------------------------------------------------
 
 /// The short model names of `local`: `claude-opus-4-7` -> `7`, as before.
-fn short_model(m: &str) -> &str {
-    m.rsplit('-').next().unwrap_or(m)
+/// `claude-opus-4-5-20251101` -> `opus-4-5`.
+fn short_model(m: &str) -> String {
+    let name = m.strip_prefix("claude-").unwrap_or(m);
+    let b = name.as_bytes();
+    let name = if b.len() >= 9
+        && b[b.len() - 9] == b'-'
+        && b[b.len() - 8..].iter().all(u8::is_ascii_digit)
+    {
+        &name[..name.len() - 9]
+    } else {
+        name
+    };
+    if name.is_empty() {
+        m.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// `", ".join(sorted({_short_model(m) for m in models}))`.
+fn short_models(models: &[String]) -> String {
+    let mut v: Vec<String> = models.iter().map(|m| short_model(m)).collect();
+    v.sort();
+    v.dedup();
+    v.join(", ")
 }
 
 /// `cc-telemetry local [--daily] [--sessions] [--projects]`.
@@ -666,11 +689,7 @@ pub fn cmd_local(args: &[String]) -> i32 {
             let models = if s.models.is_empty() {
                 "?".to_string()
             } else {
-                s.models
-                    .iter()
-                    .map(|m| short_model(m))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                short_models(&s.models)
             };
             println!(
                 "{:40} {:25} {:20} ${:>9.4}",
@@ -705,13 +724,13 @@ pub fn cmd_local(args: &[String]) -> i32 {
         println!("{:35} {:>12} {:>10} Models", "Project", "Tokens", "Cost");
         println!("{}", "-".repeat(90));
         for (proj, cost, tokens, models) in totals {
-            let models: Vec<&str> = models.iter().map(|m| short_model(m)).collect();
+            let models = short_models(&models);
             println!(
                 "{:35} {:>12} ${:>9.4} {}",
                 trunc(&proj, 35),
                 thousands(tokens),
                 cost,
-                models.join(", ")
+                models
             );
         }
     }
@@ -889,7 +908,16 @@ mod tests {
         assert_eq!(thousands(0), "0");
         assert_eq!(thousands(999), "999");
         assert_eq!(thousands(1234567), "1,234,567");
-        assert_eq!(short_model("claude-opus-4-7"), "7");
+        assert_eq!(short_model("claude-opus-4-7"), "opus-4-7");
+        assert_eq!(short_model("claude-opus-4-5-20251101"), "opus-4-5");
+        assert_eq!(
+            short_models(&[
+                "claude-haiku-4-5".into(),
+                "claude-opus-4-5-20251101".into(),
+                "claude-opus-4-5".into()
+            ]),
+            "haiku-4-5, opus-4-5"
+        );
         assert_eq!(py_str(None, "N/A"), "N/A");
         assert_eq!(py_str(Some(&Value::Null), "N/A"), "None");
         assert_eq!(generate_api_key().len(), 35);

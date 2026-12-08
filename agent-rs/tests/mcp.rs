@@ -52,7 +52,7 @@ impl Data for Fake {
                     .all(|(k, v)| match (*k, v.strip_prefix("eq.")) {
                         ("select" | "order" | "limit", _) => true,
                         (col, Some(want)) => match &r[col] {
-                            Value::Bool(b) => b.to_string() == want,
+                            Value::Bool(b) => want.eq_ignore_ascii_case(&b.to_string()),
                             Value::String(s) => s == want,
                             _ => false,
                         },

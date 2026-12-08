@@ -186,7 +186,7 @@
   "tool": "get_rate_limits",
   "arguments": {},
   "isError": false,
-  "text": "Rate limit status\n\nTestUser-PC: 5h=42.2%, weekly=61.0%\nTestUser-Laptop: 5h=12.0%, weekly=92.5% ⚠\nm3-gggg-: 5h=—, weekly=—\nm4-jjjj-: 5h=0.0%, weekly=—"
+  "text": "Rate limit status\n\nTestUser-PC: 5h=42.2%, weekly=61.0%\nTestUser-Laptop: 5h=12.0%, weekly=92.5% ⚠\nm3-gggg-: 5h=—, weekly=—"
  },
  {
   "data": "main",
@@ -289,7 +289,7 @@
    "period_b": "this_month"
   },
   "isError": false,
-  "text": "Period comparison: Last month vs This month\n\n                         Last month     This month     Change\n--------------------------------------------------------------\nCost                 $       215.52 $       215.52      +0.0%\nTokens                   19,871,500     19,871,500      +0.0%\n\nTop movers:\n  a-very-long-project-name-that-exceeds-thirty $    3.00 -> $    3.00 (+$0.00)\n  my-project                     $  160.50 -> $  160.50 (+$0.00)\n  other-project                  $   52.25 -> $   52.25 (+$0.00)\n  tiny                           $    0.00 -> $    0.00 (+$0.00)"
+  "text": "Period comparison: Last month vs This month\n\n                         Last month     This month     Change\n--------------------------------------------------------------\nCost                 $       215.52 $       215.52      +0.0%\nTokens                   19,871,500     19,871,500      +0.0%\n\nTop movers:\n  other-project                  $   52.25 -> $   52.25 (+$0.00)\n  my-project                     $  160.50 -> $  160.50 (+$0.00)\n  a-very-long-project-name-that-exceeds-thirty $    3.00 -> $    3.00 (+$0.00)\n  tiny                           $    0.00 -> $    0.00 (+$0.00)"
  },
  {
   "data": "main",
@@ -299,7 +299,7 @@
    "period_b": "yesterday"
   },
   "isError": false,
-  "text": "Period comparison: Today vs Yesterday\n\n                              Today      Yesterday     Change\n--------------------------------------------------------------\nCost                 $       215.52 $       215.52      +0.0%\nTokens                   19,871,500     19,871,500      +0.0%\n\nTop movers:\n  a-very-long-project-name-that-exceeds-thirty $    3.00 -> $    3.00 (+$0.00)\n  my-project                     $  160.50 -> $  160.50 (+$0.00)\n  other-project                  $   52.25 -> $   52.25 (+$0.00)\n  tiny                           $    0.00 -> $    0.00 (+$0.00)"
+  "text": "Period comparison: Today vs Yesterday\n\n                              Today      Yesterday     Change\n--------------------------------------------------------------\nCost                 $       215.52 $       215.52      +0.0%\nTokens                   19,871,500     19,871,500      +0.0%\n\nTop movers:\n  other-project                  $   52.25 -> $   52.25 (+$0.00)\n  my-project                     $  160.50 -> $  160.50 (+$0.00)\n  a-very-long-project-name-that-exceeds-thirty $    3.00 -> $    3.00 (+$0.00)\n  tiny                           $    0.00 -> $    0.00 (+$0.00)"
  },
  {
   "data": "main",
@@ -620,15 +620,15 @@
   "data": "edge",
   "tool": "get_active_blocks",
   "arguments": {},
-  "isError": true,
-  "text": "Error executing tool get_active_blocks: can only join an iterable"
+  "isError": false,
+  "text": "1 active block(s)\n\nMachine: None\n  Started: 2026-12-08T09:00:00+00:00\n  Duration: 5 min | Cost: $1.00 | Tokens: 3\n  Models: —"
  },
  {
   "data": "edge",
   "tool": "get_rate_limits",
   "arguments": {},
-  "isError": true,
-  "text": "Error executing tool get_rate_limits: 'NoneType' object is not subscriptable"
+  "isError": false,
+  "text": "No rate limit data available. Run \"cc-telemetry setup-statusline\" so Claude Code reports your limits."
  },
  {
   "data": "edge",

@@ -58,7 +58,28 @@ impl Config {
         }
         let text = serde_json::to_string_pretty(&Value::Object(self.raw.clone()))
             .map_err(|e| e.to_string())?;
-        std::fs::write(path, text).map_err(|e| format!("writing {}: {e}", path.display()))
+        // Write a temp file and swap it in, so a reader never sees half a file.
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let tmp = path.with_file_name(format!("{name}.{}.tmp", std::process::id()));
+        std::fs::write(&tmp, text).map_err(|e| format!("writing {}: {e}", tmp.display()))?;
+        let mut attempt = 0;
+        loop {
+            match std::fs::rename(&tmp, path) {
+                Ok(()) => return Ok(()),
+                // Windows: another process has the file open for a moment.
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied && attempt < 4 => {
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50 * attempt));
+                }
+                Err(e) => {
+                    let _ = std::fs::remove_file(&tmp);
+                    return Err(format!("writing {}: {e}", path.display()));
+                }
+            }
+        }
     }
 
     pub fn raw(&self) -> &Map<String, Value> {

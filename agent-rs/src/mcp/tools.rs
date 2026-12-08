@@ -609,7 +609,10 @@ fn get_active_blocks(data: &dyn Data, _a: &Args) -> Result<String, String> {
         let cost = py::float_of(r, "cost_usd")?;
         let duration = py::py_str(py::get(r, "duration_minutes", &zero));
         let tokens = py::int_of(r, "total_tokens")?;
+        // `r.get("models") or []`
         let models = match py::get(r, "models", &empty) {
+            Value::Null | Value::Bool(false) => String::new(),
+            Value::String(s) if s.is_empty() => String::new(),
             Value::Array(a) => a
                 .iter()
                 .map(|m| match m {
@@ -637,15 +640,33 @@ fn get_active_blocks(data: &dyn Data, _a: &Args) -> Result<String, String> {
 
 fn get_rate_limits(data: &dyn Data, a: &Args) -> Result<String, String> {
     data.connect()?;
-    let mut q: Vec<(&str, String)> = vec![
-        ("select", "*,machines(name)".into()),
-        ("order", "timestamp.desc".into()),
-        ("limit", "20".into()),
-    ];
-    if let Some(id) = a.machine() {
-        q.push(("machine_id", format!("eq.{id}")));
+    // One query per machine: the newest N rows overall can all come from one
+    // busy machine and hide the others.
+    let machine_ids: Vec<String> = match a.machine() {
+        Some(id) => vec![id.to_string()],
+        None => rows(data.select(
+            "machines",
+            &[("select", "id".into()), ("is_active", "eq.True".into())],
+        )?)
+        .iter()
+        .map(|m| match m.get("id") {
+            Some(Value::String(s)) => s.clone(),
+            Some(v) => v.to_string(),
+            None => String::new(),
+        })
+        .collect(),
+    };
+    let mut rows_all: Vec<Row> = Vec::new();
+    for mid in &machine_ids {
+        let q: Vec<(&str, String)> = vec![
+            ("select", "*,machines(name)".into()),
+            ("machine_id", format!("eq.{mid}")),
+            ("order", "timestamp.desc".into()),
+            ("limit", "1".into()),
+        ];
+        rows_all.extend(rows(data.select("rate_limits", &q)?));
     }
-    let rows = rows(data.select("rate_limits", &q)?);
+    let rows = rows_all;
     if rows.is_empty() {
         return Ok("No rate limit data available. Run \"cc-telemetry setup-statusline\" so Claude Code reports your limits.".into());
     }

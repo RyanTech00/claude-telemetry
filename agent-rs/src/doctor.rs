@@ -269,6 +269,32 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
         "",
         "Run: cc-telemetry setup-mcp",
     );
+    if mcp_ok {
+        // Registered is not enough: v0.4.0 shipped a server that failed to
+        // start, so Claude Code showed it as "connection closed".
+        let entry = cs::load_json_object(&paths.claude_json)
+            .ok()
+            .and_then(|cj| {
+                cj.get("mcpServers")
+                    .and_then(|m| m.get(cs::MCP_NAME))
+                    .cloned()
+            });
+        match entry.as_ref().map(mcp_starts) {
+            Some(Ok(())) => c.check("MCP server starts", true, "", ""),
+            Some(Err(e)) => c.check(
+                "MCP server starts",
+                false,
+                "",
+                &format!("{e} - Run: cc-telemetry setup-mcp"),
+            ),
+            None => c.check(
+                "MCP server starts",
+                false,
+                "",
+                "Run: cc-telemetry setup-mcp",
+            ),
+        }
+    }
 
     // 8. Daemon.
     c.check(
@@ -340,6 +366,56 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
     };
     println!("\n  {} checks passed", c.paint(&summary, code));
     0
+}
+
+/// Start the MCP server as Claude Code would (the registered command and
+/// args) and wait up to 10 s for its answer to `initialize`.
+fn mcp_starts(entry: &serde_json::Value) -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+    let cmd = entry
+        .get("command")
+        .and_then(|v| v.as_str())
+        .ok_or("no command registered")?;
+    let args: Vec<String> = entry
+        .get("args")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut c = Command::new(cmd);
+    c.args(&args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    crate::util::no_window(&mut c);
+    let mut child = c.spawn().map_err(|e| format!("cannot start it: {e}"))?;
+    let init = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"cc-telemetry-doctor","version":"1"}}}"#;
+    // Kept open until the answer arrives: some servers exit on end of input.
+    let mut stdin = child.stdin.take();
+    if let Some(s) = stdin.as_mut() {
+        let _ = writeln!(s, "{init}");
+    }
+    let stdout = child.stdout.take().ok_or("no stdout")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send(line);
+    });
+    let answer = rx.recv_timeout(std::time::Duration::from_secs(10));
+    drop(stdin);
+    let _ = child.kill();
+    let _ = child.wait();
+    match answer {
+        Ok(line) if line.contains("\"result\"") && line.contains("serverInfo") => Ok(()),
+        Ok(line) if line.trim().is_empty() => Err("it exited without answering".into()),
+        Ok(_) => Err("it answered with an error".into()),
+        Err(_) => Err("no answer within 10 s".into()),
+    }
 }
 
 #[cfg(test)]

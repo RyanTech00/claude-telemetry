@@ -84,21 +84,66 @@ fn finish(
     }
 }
 
-/// `sync_daily_usage`.
+/// Rows that share (machine, date, project, model) are added up: several
+/// project folders can map to one name (every paperclip folder is "Paperclip").
+fn sum_daily(rows: Vec<Map<String, Value>>) -> Vec<Map<String, Value>> {
+    const SUMMED: [&str; 6] = [
+        "input_tokens",
+        "output_tokens",
+        "cache_creation_tokens",
+        "cache_read_tokens",
+        "total_tokens",
+        "cost_usd",
+    ];
+    let key = |r: &Map<String, Value>| -> Vec<String> {
+        ["machine_id", "date", "project", "model"]
+            .iter()
+            .map(|f| r.get(*f).map(Value::to_string).unwrap_or_default())
+            .collect()
+    };
+    let mut index: HashMap<Vec<String>, usize> = HashMap::new();
+    let mut out: Vec<Map<String, Value>> = Vec::new();
+    for r in rows {
+        match index.get(&key(&r)) {
+            Some(&i) => {
+                for f in SUMMED {
+                    let add = |a: Option<&Value>, b: Option<&Value>| -> Value {
+                        match (a.and_then(Value::as_u64), b.and_then(Value::as_u64)) {
+                            (Some(x), Some(y)) if f != "cost_usd" => json!(x + y),
+                            _ => json!(
+                                a.and_then(Value::as_f64).unwrap_or(0.0)
+                                    + b.and_then(Value::as_f64).unwrap_or(0.0)
+                            ),
+                        }
+                    };
+                    let v = add(out[i].get(f), r.get(f));
+                    out[i].insert(f.into(), v);
+                }
+            }
+            None => {
+                index.insert(key(&r), out.len());
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+/// `sync_daily_usage`; `cutoff` is `since_from_last_sync(last_sync)` (a local
+/// date, YYYY-MM-DD), None with --force or before the first sync.
 pub fn sync_daily_usage(
     records: &[DailyUsage],
     machine_id: &str,
     db: &Supabase,
-    last_sync: Option<&str>,
+    cutoff: Option<&str>,
 ) -> SyncResult {
     let start = Instant::now();
-    let cutoff = last_sync.map(|l| &l[..l.len().min(10)]);
     let rows: Vec<_> = records
         .iter()
         .filter(|r| cutoff.is_none_or(|c| r.date.as_str() >= c))
         .map(|r| row(machine_id, r))
         .collect();
-    let rows = dedupe_by(rows, &["machine_id", "date", "project", "model"]);
+    let rows = sum_daily(rows);
     let mut errors = Vec::new();
     let mut upserted = 0;
     if !rows.is_empty() {
@@ -415,6 +460,14 @@ pub fn register_machine(config: &Config, db: &Supabase, with_os: bool) -> Result
 
 /// One sync cycle. `Manual` prints what `cc-telemetry sync` printed.
 pub fn run_cycle(config: &Config, opts: &CycleOpts) -> Result<CycleReport, String> {
+    run_cycle_counted(config, opts).map(|(r, _)| r)
+}
+
+/// `run_cycle`, plus how many uploads failed (`sync` then exits 1).
+pub fn run_cycle_counted(
+    config: &Config,
+    opts: &CycleOpts,
+) -> Result<(CycleReport, usize), String> {
     let manual = opts.mode == Mode::Manual;
     let say = |s: &str| {
         if manual {
@@ -445,7 +498,9 @@ pub fn run_cycle(config: &Config, opts: &CycleOpts) -> Result<CycleReport, Strin
     }
 
     let mut report: CycleReport = Vec::new();
+    let failed = std::cell::Cell::new(0usize);
     let record = |r: &SyncResult, report: &mut CycleReport| {
+        failed.set(failed.get() + r.errors.len());
         if manual {
             println!("  Upserted: {} ({}ms)", r.records_upserted, r.duration_ms);
             for e in &r.errors {
@@ -461,12 +516,14 @@ pub fn run_cycle(config: &Config, opts: &CycleOpts) -> Result<CycleReport, Strin
 
     // One pass over the transcripts feeds daily usage, sessions and blocks.
     let collected = crate::collect(&scan::project_roots());
-    let last_daily = if opts.force {
+    // The local date of the last sync minus one day: last_sync[:10] is the UTC
+    // date, which behind UTC is already the next local day.
+    let cutoff = if opts.force {
         None
     } else {
-        config.last_sync("daily_usage")
+        crate::effort::since_from_last_sync(config.last_sync("daily_usage"))
     };
-    let since = last_daily.map(|l| l[..l.len().min(10)].replace('-', ""));
+    let since = cutoff.as_ref().map(|d| d.replace('-', ""));
 
     say("\n  Collecting daily usage...");
     let daily = report::daily(&collected.priced, &collected.files, since.as_deref());
@@ -482,11 +539,15 @@ pub fn run_cycle(config: &Config, opts: &CycleOpts) -> Result<CycleReport, Strin
             println!("    ... and {} more", daily.len() - 5);
         }
     }
-    let r = sync_daily_usage(&daily, &machine_id, &db, last_daily);
+    let r = sync_daily_usage(&daily, &machine_id, &db, cutoff.as_deref());
     record(&r, &mut report);
     if opts.daily_only {
-        say("\nDone (daily-only mode).\n");
-        return Ok(report);
+        if manual && failed.get() > 0 {
+            eprintln!("\nDone with {} error(s).", failed.get());
+        } else {
+            say("\nDone (daily-only mode).\n");
+        }
+        return Ok((report, failed.get()));
     }
 
     say("\n  Collecting sessions...");
@@ -549,10 +610,7 @@ pub fn run_cycle(config: &Config, opts: &CycleOpts) -> Result<CycleReport, Strin
             let pct = |v: Option<f64>| v.map(crate::plan_usage::fmt_percent).unwrap_or_else(|| "None".into());
             say(&format!(" 5h {}% · week {}% ({origin})\n", pct(rl.window_5h_percent), pct(rl.window_1w_percent)));
             let r = sync_rate_limits(&rows, &machine_id, &db, true);
-            if manual {
-                println!("  Upserted: {} ({}ms)", r.records_upserted, r.duration_ms);
-            }
-            report.push((r.source.clone(), r.records_upserted));
+            record(&r, &mut report);
         }
         _ => say(" none (log in to Claude Code with `claude` and /login, or run 'cc-telemetry setup-statusline')\n"),
     }
@@ -563,10 +621,7 @@ pub fn run_cycle(config: &Config, opts: &CycleOpts) -> Result<CycleReport, Strin
             Some(stats) => {
                 say(" found\n");
                 let r = sync_stats_extra(&stats, &machine_id, &db);
-                if manual {
-                    println!("  Upserted: {} ({}ms)", r.records_upserted, r.duration_ms);
-                }
-                report.push((r.source.clone(), r.records_upserted));
+                record(&r, &mut report);
             }
             None => say(" not found\n"),
         }
@@ -579,8 +634,12 @@ pub fn run_cycle(config: &Config, opts: &CycleOpts) -> Result<CycleReport, Strin
             record(&r, &mut report);
         }
     }
-    say("\nSync complete!\n");
-    Ok(report)
+    if manual && failed.get() > 0 {
+        eprintln!("\nSync finished with {} error(s).", failed.get());
+    } else {
+        say("\nSync complete!\n");
+    }
+    Ok((report, failed.get()))
 }
 
 /// `cc-telemetry sync [--verbose] [--daily-only] [--force]`.
@@ -603,8 +662,9 @@ pub fn cmd_sync(args: &[String]) -> i32 {
     opts.verbose = a.flag("--verbose");
     opts.daily_only = a.flag("--daily-only");
     opts.force = a.flag("--force");
-    match run_cycle(&config, &opts) {
-        Ok(_) => 0,
+    match run_cycle_counted(&config, &opts) {
+        Ok((_, 0)) => 0,
+        Ok(_) => 1,
         Err(e) => {
             eprintln!("\n  ERROR: {e}");
             eprintln!("  Check your supabase_url and supabase_service_key in config.");
@@ -616,6 +676,41 @@ pub fn cmd_sync(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_rows_with_one_key_are_added_up() {
+        let r = |p: &str, t: u64, c: f64| {
+            let mut m = Map::new();
+            for (k, v) in [
+                ("machine_id", json!("m")),
+                ("date", json!("2026-01-02")),
+                ("project", json!(p)),
+                ("model", json!("x")),
+            ] {
+                m.insert(k.into(), v);
+            }
+            for k in [
+                "input_tokens",
+                "output_tokens",
+                "cache_creation_tokens",
+                "cache_read_tokens",
+                "total_tokens",
+            ] {
+                m.insert(k.into(), json!(t));
+            }
+            m.insert("cost_usd".into(), json!(c));
+            m
+        };
+        let out = sum_daily(vec![
+            r("Paperclip", 1, 0.5),
+            r("my-project", 7, 9.0),
+            r("Paperclip", 2, 0.25),
+        ]);
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0]["total_tokens"], json!(3));
+        assert_eq!(out[0]["cost_usd"], json!(0.75));
+        assert_eq!(out[1]["project"], json!("my-project"));
+    }
 
     #[test]
     fn dedupe_keeps_highest_cost_in_first_place() {

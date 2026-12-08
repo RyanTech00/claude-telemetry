@@ -292,12 +292,28 @@ mod tests {
             self.calls
                 .borrow_mut()
                 .push(format!("select {table} {}", q.join("&")));
-            Ok(self
+            let rows = self
                 .tables
                 .iter()
                 .find(|(t, _)| *t == table)
                 .map(|(_, v)| v.clone())
-                .unwrap_or(json!([])))
+                .unwrap_or(json!([]));
+            // `eq.` filters and `limit`, as PostgREST applies them.
+            let mut rows: Vec<Value> = rows.as_array().cloned().unwrap_or_default();
+            for (k, v) in query {
+                if let Some(want) = v.strip_prefix("eq.") {
+                    rows.retain(|r| match r.get(*k) {
+                        Some(Value::String(s)) => s == want,
+                        Some(Value::Bool(b)) => want.eq_ignore_ascii_case(&b.to_string()),
+                        Some(other) => other.to_string() == want,
+                        None => false,
+                    });
+                }
+            }
+            if let Some((_, n)) = query.iter().find(|(k, _)| *k == "limit") {
+                rows.truncate(n.parse().unwrap_or(usize::MAX));
+            }
+            Ok(Value::Array(rows))
         }
         fn today(&self) -> NaiveDate {
             NaiveDate::from_ymd_opt(2026, 12, 8).unwrap()
@@ -328,16 +344,27 @@ mod tests {
                     ]),
                 ),
             ],
-            tables: vec![(
-                "rate_limits",
-                json!([
-                    {"machine_id": "0123456789abcdef", "window_5h_percent": 85.25,
-                     "window_1w_percent": null, "machines": {"name": "TestUser-PC"}},
-                    {"machine_id": "0123456789abcdef", "window_5h_percent": 10, "machines": {"name": "TestUser-PC"}},
-                    {"machine_id": "fedcba9876543210", "window_5h_percent": 12.0,
-                     "window_1w_percent": 40.04, "machines": null}
-                ]),
-            )],
+            tables: vec![
+                (
+                    "machines",
+                    json!([
+                        {"id": "0123456789abcdef", "is_active": true},
+                        {"id": "fedcba9876543210", "is_active": true},
+                        {"id": "aaaaaaaaaaaaaaaa", "is_active": false}
+                    ]),
+                ),
+                (
+                    "rate_limits",
+                    json!([
+                        {"machine_id": "0123456789abcdef", "window_5h_percent": 85.25,
+                         "window_1w_percent": null, "machines": {"name": "TestUser-PC"}},
+                        {"machine_id": "0123456789abcdef", "window_5h_percent": 10, "machines": {"name": "TestUser-PC"}},
+                        {"machine_id": "fedcba9876543210", "window_5h_percent": 12.0,
+                         "window_1w_percent": 40.04, "machines": null},
+                        {"machine_id": "aaaaaaaaaaaaaaaa", "window_5h_percent": 99.0, "machines": {"name": "old-pc"}}
+                    ]),
+                ),
+            ],
             calls: RefCell::new(Vec::new()),
         }
     }
@@ -500,8 +527,13 @@ mod tests {
         assert!(f.ends_with("2     2026-12-10   $     0.00"), "{f}");
         let a = call(&d, "detect_anomalies", json!({"threshold_std": 1}));
         assert!(a.contains("threshold: 1.0x StdDev"), "{a}");
-        assert!(d.calls.borrow().iter().any(
-            |c| c == "select rate_limits select=*,machines(name)&order=timestamp.desc&limit=20"
-        ));
+        // One query per active machine (v0.4.1), not the newest 20 overall.
+        let calls = d.calls.borrow();
+        assert!(calls
+            .iter()
+            .any(|c| c == "select machines select=id&is_active=eq.True"));
+        assert!(calls.iter().any(|c| c
+            == "select rate_limits select=*,machines(name)&machine_id=eq.fedcba9876543210&order=timestamp.desc&limit=1"));
+        assert!(!calls.iter().any(|c| c.contains("aaaaaaaaaaaaaaaa")));
     }
 }
