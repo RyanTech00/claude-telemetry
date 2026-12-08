@@ -118,8 +118,16 @@ fn session_records() {
         Some("2026-01-10T18:00:00.000Z")
     );
     assert!(!a.is_subagent);
-    // Same project-name rule the Python agent applies to the session id.
-    assert_eq!(a.project, "sess-a");
+    // Named after the project folder, like the daily records.
+    assert_eq!(a.project, "my-project");
+    assert_eq!(
+        rows[0].project,
+        "C--Users-TestUser-other"
+            .split('-')
+            .skip(3)
+            .collect::<Vec<_>>()
+            .join("-")
+    );
 }
 
 #[test]

@@ -1,8 +1,8 @@
 """Compare the Rust collector's records with the Python agent's, on this machine.
 
-    python agent-rs/scripts/compare.py [path/to/cc-telemetry-rs]
+    python agent-rs/scripts/compare.py [path/to/cc-telemetry]
 
-Runs the Python agent's collectors (which call ccusage) and `cc-telemetry-rs
+Runs the Python agent's collectors (which call ccusage) and `cc-telemetry
 collect`, back to back, and reports every record that differs. Token counts
 must match exactly; costs to 1e-9 relative (float summation order).
 Exit code 0 when everything matches.
@@ -21,7 +21,7 @@ from pathlib import Path
 from claude_telemetry import collector
 
 HERE = Path(__file__).resolve().parent.parent
-EXE = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target" / "release" / "cc-telemetry-rs.exe"
+EXE = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "target" / "release" / "cc-telemetry.exe"
 
 KEYS = {
     "daily": ("date", "project", "model"),

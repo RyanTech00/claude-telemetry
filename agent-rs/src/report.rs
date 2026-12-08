@@ -216,13 +216,13 @@ pub fn daily(priced: &[Priced], files: &[FileInfo], since: Option<&str>) -> Vec<
 /// `collect_session_usage`: one record per session, highest cost first.
 pub fn sessions(priced: &[Priced], files: &[FileInfo]) -> Vec<SessionUsage> {
     let mut index: HashMap<(&str, &str), usize> = HashMap::new();
-    let mut groups: Vec<((&str, &str), Acc)> = Vec::new();
+    let mut groups: Vec<((&str, &str, &str), Acc)> = Vec::new();
     for p in priced {
         let f = &files[p.e.file as usize];
         let key = (f.project_path.as_str(), &*f.path_session);
         let i = *index.entry(key).or_insert_with(|| {
             groups.push((
-                key,
+                (key.0, key.1, f.project.as_str()),
                 Acc {
                     last_ts: i64::MIN,
                     ..Default::default()
@@ -236,12 +236,14 @@ pub fn sessions(priced: &[Priced], files: &[FileInfo]) -> Vec<SessionUsage> {
     groups.sort_by(|a, b| b.1.cost.total_cmp(&a.1.cost));
     groups
         .into_iter()
-        .map(|((project_path, session), a)| SessionUsage {
+        .map(|((project_path, session, project_dir), a)| SessionUsage {
             session_id: session.to_string(),
-            project: project_name(session),
+            // The project folder, as in the daily records. ccusage < 20 put the
+            // folder in sessionId, which is what the old mapping expected.
+            project: project_name(project_dir),
             project_path: Some(project_path.to_string()),
             models: a.models.clone(),
-            is_subagent: is_subagent(session),
+            is_subagent: is_subagent(project_dir),
             input_tokens: a.tokens.input,
             output_tokens: a.tokens.output,
             cache_creation_tokens: a.tokens.cache_creation,
@@ -422,7 +424,7 @@ mod tests {
             rows[0].last_activity_at.as_deref(),
             Some("1970-01-01T00:00:05.000Z")
         );
-        assert_eq!(rows[0].project, "s1");
+        assert_eq!(rows[0].project, "my-project");
     }
 
     #[test]

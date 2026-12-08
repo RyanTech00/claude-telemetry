@@ -27,6 +27,11 @@ pub struct Config {
     raw: Map<String, Value>,
 }
 
+/// `load_config()` from the default place.
+pub fn load() -> Result<Config, String> {
+    Config::load(&config_file())
+}
+
 impl Config {
     pub fn load(path: &Path) -> Result<Config, String> {
         let text = std::fs::read_to_string(path).map_err(|e| {
@@ -44,6 +49,49 @@ impl Config {
             Ok(_) => Err("config.json is not a JSON object".into()),
             Err(e) => Err(format!("config.json is not valid JSON: {e}")),
         }
+    }
+
+    /// Write the config back (2-space indent, like `json.dump(indent=2)`).
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        }
+        let text = serde_json::to_string_pretty(&Value::Object(self.raw.clone()))
+            .map_err(|e| e.to_string())?;
+        std::fs::write(path, text).map_err(|e| format!("writing {}: {e}", path.display()))
+    }
+
+    pub fn raw(&self) -> &Map<String, Value> {
+        &self.raw
+    }
+
+    pub fn raw_mut(&mut self) -> &mut Map<String, Value> {
+        &mut self.raw
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Value> {
+        self.raw.get(key)
+    }
+
+    pub fn set(&mut self, key: &str, value: Value) {
+        self.raw.insert(key.to_string(), value);
+    }
+
+    pub fn set_feature(&mut self, name: &str, value: Value) {
+        let f = self
+            .raw
+            .entry("features")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !f.is_object() {
+            *f = Value::Object(Map::new());
+        }
+        f.as_object_mut().unwrap().insert(name.to_string(), value);
+    }
+
+    pub fn machine_id(&self) -> Result<&str, String> {
+        self.str("machine_id")
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| "machine_id is not set. Run 'cc-telemetry setup' first.".to_string())
     }
 
     pub fn str(&self, key: &str) -> Option<&str> {
@@ -73,6 +121,32 @@ impl Config {
     pub fn last_sync(&self, source: &str) -> Option<&str> {
         self.raw.get("last_sync")?.get(source)?.as_str()
     }
+
+    pub fn sync_interval_minutes(&self) -> u64 {
+        self.raw
+            .get("sync_interval_minutes")
+            .and_then(Value::as_u64)
+            .filter(|m| *m > 0)
+            .unwrap_or(15)
+    }
+}
+
+/// `update_last_sync(source, ts)`: re-read the file, change one key, save,
+/// so a concurrent writer's other keys are kept.
+pub fn update_last_sync(source: &str, timestamp: &str) -> Result<(), String> {
+    let path = config_file();
+    let mut c = Config::load(&path)?;
+    let last = c
+        .raw
+        .entry("last_sync")
+        .or_insert_with(|| Value::Object(Map::new()));
+    if !last.is_object() {
+        *last = Value::Object(Map::new());
+    }
+    last.as_object_mut()
+        .unwrap()
+        .insert(source.to_string(), Value::String(timestamp.to_string()));
+    c.save(&path)
 }
 
 #[cfg(test)]

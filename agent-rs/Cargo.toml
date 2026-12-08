@@ -1,6 +1,6 @@
 [package]
 name = "cc-telemetry"
-version = "0.5.0-alpha.1"
+version = "0.5.0"
 edition = "2021"
 description = "Claude Code usage tracker agent (Rust rewrite of the Python cc-telemetry agent)"
 license = "MIT"
@@ -8,15 +8,27 @@ repository = "https://github.com/RyanTech00/claude-telemetry"
 publish = false
 
 [[bin]]
-name = "cc-telemetry-rs"
+name = "cc-telemetry"
 path = "src/main.rs"
+
+# Windows only: same program, GUI subsystem, so the logon task and detached
+# background runs never open a console window (pythonw.exe's role before).
+[[bin]]
+name = "cc-telemetryw"
+path = "src/bin/cc-telemetryw.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 rayon = "1"
 memchr = "2"
+ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }
+sha2 = "0.10"
+getrandom = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_Console", "Win32_System_Threading", "Win32_System_SystemInformation"] }
 
 
 [profile.release]
