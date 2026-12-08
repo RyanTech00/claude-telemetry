@@ -140,6 +140,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(() => {
+    const current = localStorage.getItem(TOKEN_KEY);
+    if (current) {
+      // End the session on Supabase too; signing out here doesn't wait for it.
+      fetch("/api/auth/logout", { method: "POST", headers: { Authorization: `Bearer ${current}` }, keepalive: true }).catch(() => {});
+    }
     setUser(null);
     setToken(null);
     localStorage.removeItem(TOKEN_KEY);

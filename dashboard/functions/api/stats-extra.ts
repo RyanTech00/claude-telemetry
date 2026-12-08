@@ -1,3 +1,5 @@
+import { readParams } from "../_shared/params";
+
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
@@ -5,7 +7,9 @@ interface Env {
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);
-  const machine_id = url.searchParams.get("machine_id");
+  const p = readParams(url, { machine_id: "uuid" });
+  if (p instanceof Response) return p;
+  const { machine_id } = p;
 
   let query = "?order=synced_at.desc&limit=1";
   if (machine_id) query += `&machine_id=eq.${machine_id}`;

@@ -40,6 +40,7 @@ impl Config {
                 path.display()
             )
         })?;
+        tighten(path);
         Self::parse(&text)
     }
 
@@ -54,7 +55,7 @@ impl Config {
     /// Write the config back (2-space indent, like `json.dump(indent=2)`).
     pub fn save(&self, path: &Path) -> Result<(), String> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+            crate::util::create_private_dir_all(dir).map_err(|e| e.to_string())?;
         }
         let text = serde_json::to_string_pretty(&Value::Object(self.raw.clone()))
             .map_err(|e| e.to_string())?;
@@ -64,7 +65,9 @@ impl Config {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let tmp = path.with_file_name(format!("{name}.{}.tmp", std::process::id()));
-        std::fs::write(&tmp, text).map_err(|e| format!("writing {}: {e}", tmp.display()))?;
+        // It holds the service key: owner-only (0600) on Unix from the start.
+        crate::util::write_new_private(&tmp, text.as_bytes())
+            .map_err(|e| format!("writing {}: {e}", tmp.display()))?;
         let mut attempt = 0;
         loop {
             match std::fs::rename(&tmp, path) {
@@ -152,6 +155,18 @@ impl Config {
     }
 }
 
+/// Best effort, Unix: a config written by an older version (or by hand) may
+/// be readable by other users; make it 0600 and our folder 0700.
+fn tighten(path: &Path) {
+    crate::util::tighten_permissions(path, 0o600);
+    if let Some(dir) = path
+        .parent()
+        .filter(|d| d.file_name().is_some_and(|n| n == ".claude-telemetry"))
+    {
+        crate::util::tighten_permissions(dir, 0o700);
+    }
+}
+
 /// `update_last_sync(source, ts)`: re-read the file, change one key, save,
 /// so a concurrent writer's other keys are kept.
 pub fn update_last_sync(source: &str, timestamp: &str) -> Result<(), String> {
@@ -191,5 +206,28 @@ mod tests {
         assert!(c.feature_on("hooks_configured", false));
         assert!(!c.feature_on("remote_update", true));
         assert!(c.feature_on("plan_usage", true));
+    }
+
+    #[test]
+    fn save_writes_the_file() {
+        let dir =
+            std::env::temp_dir().join(format!("cc-telemetry-test-config-{}", crate::util::uuid4()));
+        let path = dir.join(".claude-telemetry").join("config.json");
+        let mut c = Config::default();
+        c.set("machine_id", Value::String("m".into()));
+        c.save(&path).unwrap();
+        c.save(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap().str("machine_id"), Some("m"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            Config::load(&path).unwrap();
+            assert_eq!(mode(&path), 0o600);
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

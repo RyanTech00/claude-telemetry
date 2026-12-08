@@ -725,7 +725,7 @@ fn write_atomic(path: &Path, doc: &Value) -> std::io::Result<()> {
 }
 
 fn fetch_litellm() -> Option<String> {
-    let resp = crate::http::request("GET", LITELLM_URL, &[], None).ok()?;
+    let resp = crate::http::request_public("GET", LITELLM_URL, &[], None).ok()?;
     resp.ok().then_some(resp.body)
 }
 

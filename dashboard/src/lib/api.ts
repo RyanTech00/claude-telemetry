@@ -339,6 +339,10 @@ export interface TelegramStatus {
   bot_username: string | null;
   chat_name: string | null;
   link: string | null;
+  /** Telegram alerts are muted until then (ISO), from the chat */
+  muted_until?: string | null;
+  /** Why alerts stopped (the bot was blocked...) */
+  last_error?: { at: string; message: string } | null;
   error?: string;
 }
 
@@ -371,6 +375,10 @@ export interface NotificationPrefs {
     /** A new release is out (default on) */
     release?: boolean;
   };
+  /** The browser's time zone: dates in alerts use it */
+  time_zone?: string | null;
+  /** Set by the server when the webhook refused for good; cleared on Save */
+  webhook_error?: { at: string; message: string } | null;
 }
 
 export interface UserPreferences {
@@ -459,20 +467,27 @@ export async function fetchComparePeriods(
 
 // --- Notifications ---
 
-export async function testWebhook(webhookUrl: string): Promise<boolean> {
-  const res = await fetch(webhookUrl, {
+/** Sends a test alert to this webhook from the server; throws with the reason when it fails. */
+export async function testWebhook(webhookUrl: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/notifications`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      embeds: [{
-        title: "Claude Telemetry — Test",
-        description: "Webhook is configured correctly!",
-        color: 5763719,
-        footer: { text: "claude-telemetry" },
-      }],
-    }),
+    headers: { "Content-Type": "application/json", ...getAuthHeaders() },
+    body: JSON.stringify({ action: "test_webhook", url: webhookUrl }),
   });
-  return res.ok;
+  if (res.status === 401) handleUnauthorized();
+  const data = (await res.json().catch(() => ({}))) as { error?: string };
+  if (!res.ok) throw new Error(data.error || `The test failed (${res.status})`);
+}
+
+export interface SentAlert {
+  type: string;
+  title: string | null;
+  channel: string;
+  sent_at: string;
+}
+
+export function fetchNotificationHistory(): Promise<{ history: SentAlert[] }> {
+  return fetchJson("notifications");
 }
 
 // --- Exports ---

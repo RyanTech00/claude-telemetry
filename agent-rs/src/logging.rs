@@ -25,9 +25,11 @@ pub fn log_dir() -> PathBuf {
 /// Send log lines to `logs/<name>`; `echo` also prints them to stderr.
 pub fn init(name: &str, verbose: bool, echo: bool) {
     let dir = log_dir();
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = crate::util::create_private_dir_all(&dir);
+    crate::util::tighten_permissions(&dir, 0o700);
     let path = dir.join(name);
-    if let Ok(file) = OpenOptions::new().create(true).append(true).open(&path) {
+    if let Ok(file) = open_log(&path) {
+        crate::util::tighten_permissions(&path, 0o600);
         *SINK.lock().unwrap() = Some(Sink {
             path,
             file,
@@ -35,6 +37,18 @@ pub fn init(name: &str, verbose: bool, echo: bool) {
             echo,
         });
     }
+}
+
+/// Append to a log; a new one is owner-only (0600) on Unix.
+fn open_log(path: &std::path::Path) -> std::io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(path)
 }
 
 fn rotate(s: &mut Sink) {
@@ -45,7 +59,7 @@ fn rotate(s: &mut Sink) {
         }
     }
     let _ = std::fs::rename(&s.path, format!("{}.1", s.path.display()));
-    if let Ok(f) = OpenOptions::new().create(true).append(true).open(&s.path) {
+    if let Ok(f) = open_log(&s.path) {
         s.file = f;
     }
 }

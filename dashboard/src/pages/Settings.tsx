@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
-import { fetchMachines, deleteMachine, downloadExport, fetchProjectCosts, testWebhook } from "../lib/api";
-import type { NotificationPrefs } from "../lib/api";
-import { getStatusDisplay, formatDateTime } from "../lib/machineStatus";
+import { fetchMachines, deleteMachine, downloadExport, fetchNotificationHistory, fetchProjectCosts, testWebhook } from "../lib/api";
+import type { NotificationPrefs, SentAlert } from "../lib/api";
+import { getStatusDisplay, formatDateTime, formatRelative } from "../lib/machineStatus";
 import { usePreferences } from "../hooks/usePreferences";
 import { daysAgo, today } from "../lib/dateUtils";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
@@ -28,40 +28,76 @@ const DEFAULT_NOTIF: NotificationPrefs = {
   types: { project_budget: true, rate_limit: true, subscription: true, release: true },
 };
 
+const CHANNEL_LABEL: Record<string, string> = { telegram: "Telegram", webhook: "Webhook" };
+
+/** The last alerts that went out, so you can see the checks are running. */
+function RecentAlerts() {
+  const [history, setHistory] = useState<SentAlert[] | null>(null);
+  useEffect(() => {
+    fetchNotificationHistory()
+      .then((r) => setHistory(Array.isArray(r.history) ? r.history : []))
+      .catch(() => setHistory([]));
+  }, []);
+  if (!history) return null;
+  return (
+    <div className="rounded-xl border border-white/[0.06] p-3">
+      <p className="text-xs font-medium text-slate-200">Recent alerts</p>
+      {history.length === 0 ? (
+        <p className="mt-1 text-[11px] text-slate-500">None yet. Alerts show here once one goes out.</p>
+      ) : (
+        <ul className="mt-2 space-y-1">
+          {history.slice(0, 8).map((h, i) => (
+            <li key={`${h.sent_at}-${i}`} className="flex items-baseline gap-2 text-[11px]">
+              <span className="truncate text-slate-300">{h.title || h.type}</span>
+              <span className="ml-auto shrink-0 text-slate-500">
+                {CHANNEL_LABEL[h.channel] ?? h.channel} · {formatRelative(h.sent_at)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function NotificationsSection({ prefs, save }: { prefs: { notifications?: NotificationPrefs }; save: (data: Record<string, unknown>) => void }) {
   const notif = { ...DEFAULT_NOTIF, ...prefs.notifications };
   const types = { ...DEFAULT_NOTIF.types, ...notif.types };
 
   const [webhookUrl, setWebhookUrl] = useState(notif.webhook_url || "");
+  useEffect(() => setWebhookUrl(notif.webhook_url || ""), [notif.webhook_url]);
   const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   const update = (patch: Partial<NotificationPrefs>) => {
     save({ notifications: { ...notif, ...patch } });
   };
 
   const handleSave = () => {
-    update({ webhook_url: webhookUrl || null, webhook_enabled: !!webhookUrl, types });
+    update({ webhook_url: webhookUrl.trim() || null, webhook_enabled: !!webhookUrl.trim(), webhook_error: null, types });
+    setTestResult(null);
   };
 
   const handleTest = async () => {
-    if (!webhookUrl) return;
+    if (!webhookUrl.trim()) return;
     setTesting(true);
     setTestResult(null);
     try {
-      const ok = await testWebhook(webhookUrl);
-      setTestResult(ok ? "Webhook sent!" : "Webhook failed — check the URL");
-    } catch {
-      setTestResult("Webhook failed — check the URL");
+      await testWebhook(webhookUrl.trim());
+      setTestResult({ ok: true, text: "Test alert sent. Check the channel." });
+    } catch (e) {
+      setTestResult({ ok: false, text: e instanceof Error ? e.message : "The test failed. Check the URL." });
     }
     setTesting(false);
   };
+
+  const savedOff = !!notif.webhook_url && !notif.webhook_enabled && notif.webhook_error;
 
   return (
     <div className="card p-4 space-y-4">
       <div>
         <h3 className="text-sm font-medium">Notifications</h3>
-        <p className="mt-0.5 text-xs text-slate-500">Get a message when something needs your attention. At most one per alert per day.</p>
+        <p className="mt-0.5 text-xs text-slate-500">Get a message when something needs your attention. Each alert is sent once on each channel.</p>
       </div>
 
       <div className="space-y-2">
@@ -73,7 +109,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
             onChange={(e) => update({ types: { ...types, project_budget: e.target.checked } })}
             className="rounded border-white/[0.1] bg-white/[0.05]"
           />
-          <span className="text-xs text-slate-300">Project budget reaches 90%</span>
+          <span className="text-xs text-slate-300">A project reaches 90% and 100% of its monthly budget</span>
         </label>
         <label className="flex items-center gap-2 cursor-pointer">
           <input
@@ -82,7 +118,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
             onChange={(e) => update({ types: { ...types, rate_limit: e.target.checked } })}
             className="rounded border-white/[0.1] bg-white/[0.05]"
           />
-          <span className="text-xs text-slate-300">Rate limit (5h or weekly) reaches 90%</span>
+          <span className="text-xs text-slate-300">A plan limit (5-hour, weekly or a model's weekly) reaches 90% and 100%</span>
         </label>
         <label className="flex items-center gap-2 cursor-pointer">
           <input
@@ -100,7 +136,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
             onChange={(e) => update({ types: { ...types, release: e.target.checked } })}
             className="rounded border-white/[0.1] bg-white/[0.05]"
           />
-          <span className="text-xs text-slate-300">A new version is released (on Telegram, with a button to update the agents)</span>
+          <span className="text-xs text-slate-300">A new version is released (Telegram adds a button to update the agents)</span>
         </label>
       </div>
 
@@ -122,10 +158,10 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
       <div className="flex gap-2">
         <button
           onClick={handleTest}
-          disabled={testing || !webhookUrl}
+          disabled={testing || !webhookUrl.trim()}
           className="rounded-lg border border-white/[0.06] px-3 py-1.5 text-xs text-slate-300 hover:bg-white/[0.04] disabled:opacity-50"
         >
-          {testing ? "Sending..." : "Test Webhook"}
+          {testing ? "Sending…" : "Send test"}
         </button>
         <button
           onClick={handleSave}
@@ -136,15 +172,21 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
       </div>
 
       {testResult && (
-        <p className={`text-[10px] ${testResult.includes("sent") ? "text-emerald-400" : "text-rose-400"}`}>
-          {testResult}
+        <p className={`text-[11px] ${testResult.ok ? "text-emerald-400" : "text-rose-400"}`}>{testResult.text}</p>
+      )}
+      {savedOff && notif.webhook_error && (
+        <p className="text-[11px] text-rose-400">
+          Alerts to this webhook stopped {formatRelative(notif.webhook_error.at)}: {notif.webhook_error.message}
         </p>
       )}
       </div>
 
+      <RecentAlerts />
+
       <p className="text-[10px] text-slate-600">
-        Requires cron: POST to <code className="text-slate-400">/api/cron-check-notifications</code> every 15 min
-        with <code className="text-slate-400">X-Cron-Secret</code> header.
+        Checked every 15 minutes while an agent (0.5.1 or newer) is running. An external scheduler can also POST to{" "}
+        <code className="text-slate-400">/api/cron-check-notifications</code> with the{" "}
+        <code className="text-slate-400">X-Cron-Secret</code> header.
       </p>
     </div>
   );

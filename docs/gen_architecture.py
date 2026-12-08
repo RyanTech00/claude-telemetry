@@ -193,7 +193,7 @@ kx, kw = X3 + 18, W3 - 36
 card(kx, 88, kw, 96)
 text(kx + 16, 112, "Pages Functions", "h")
 text(kx + 16, 132, "/api/* proxy — the keys stay here", "sub")
-text(kx + 16, 150, "Cron: alerts and daily retention", "sub")
+text(kx + 16, 150, "Alerts and retention, asked by agents", "sub")
 text(kx + 16, 168, "Telegram bot: login codes, buttons", "sub")
 
 a(f'  <line x1="{kx + kw/2}" y1="214" x2="{kx + kw/2}" y2="188" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#ab)"/>')

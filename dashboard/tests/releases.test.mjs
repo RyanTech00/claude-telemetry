@@ -164,8 +164,10 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (path === "notification_history") {
     if (method === "POST") { w.history.push(body); return json(null, 201); }
+    if (!p.get("type")) return json([]); // replacing earlier messages: covered in notifications.test.mjs
     const type = p.get("type").slice(3);
-    return json(w.history.filter((h) => h.type === type));
+    const channel = p.get("channel")?.slice(3);
+    return json(w.history.filter((h) => h.type === type && (!channel || h.channel === channel)));
   }
   if (path === "rate_limits") return json(p.get("select") === "details" ? [] : [{ window_5h_percent: 10, window_1w_percent: 20 }]);
   if (path === "rpc/apply_retention") return json({ skipped: true });
@@ -173,7 +175,7 @@ globalThis.fetch = async (input, init = {}) => {
   return json({ code: "PGRST205", message: "not in this fake" }, 404);
 };
 
-const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret" };
+const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret-0123456789", ALLOWED_EMAILS: "me@example.com" };
 const call = async (handler, url, { method = "GET", body, session = "good-session", headers = {}, envOver = {} } = {}) => {
   const h = { ...headers };
   if (session) h.Authorization = `Bearer ${session}`;
@@ -187,10 +189,11 @@ const call = async (handler, url, { method = "GET", body, session = "good-sessio
 let r = await call(telegram.onRequestGet, `${ORIGIN}/api/telegram`);
 const cfg = () => w.prefs[0].telegram;
 const setCalls = tgCalls("setWebhook");
-check("connected chat: webhook set once, for button presses only, with a random secret",
+check("connected chat: webhook set once, for buttons and commands, with a random secret and the command menu",
   r.status === 200 && setCalls.length === 1 && setCalls[0].body.url === `${ORIGIN}/api/telegram-webhook` &&
-  JSON.stringify(setCalls[0].body.allowed_updates) === '["callback_query"]' && /^[a-f0-9]{64}$/.test(setCalls[0].body.secret_token) &&
-  cfg().webhook_secret === setCalls[0].body.secret_token);
+  JSON.stringify(setCalls[0].body.allowed_updates) === '["callback_query","message"]' && /^[a-f0-9]{64}$/.test(setCalls[0].body.secret_token) &&
+  cfg().webhook_secret === setCalls[0].body.secret_token && cfg().webhook_version === 2 &&
+  tgCalls("setMyCommands")[0]?.body.commands.some((c) => c.command === "status"));
 check("the secret never reaches the browser", !r.text.includes(cfg().webhook_secret) && !r.text.includes(BOT));
 await call(telegram.onRequestGet, `${ORIGIN}/api/telegram`);
 await call(telegram.onRequestGet, "http://localhost:8788/api/telegram");
@@ -282,7 +285,7 @@ check("versions: GitHub unreachable → 502, nothing sent", (await call(versions
 w.release = { ...RELEASE_JSON };
 
 // ---------------------------------------------------------------- cron
-const runCron = () => call(cron.onRequestPost, `${ORIGIN}/api/cron-check-notifications`, { method: "POST", session: null, headers: { "X-Cron-Secret": "s3cret" } });
+const runCron = () => call(cron.onRequestPost, `${ORIGIN}/api/cron-check-notifications`, { method: "POST", session: null, headers: { "X-Cron-Secret": "s3cret-0123456789" } });
 const releaseSends = () => tgCalls("sendMessage").filter((c) => c.body.text.includes("is out"));
 w.tg = []; w.history = [];
 r = await runCron();

@@ -1,3 +1,5 @@
+import { readParams } from "../_shared/params";
+
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
@@ -5,8 +7,9 @@ interface Env {
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);
-  const machine_id = url.searchParams.get("machine_id");
-  const project = url.searchParams.get("project");
+  const p = readParams(url, { machine_id: "uuid", project: "text" });
+  if (p instanceof Response) return p;
+  const { machine_id, project } = p;
   const format = url.searchParams.get("format") || "csv";
 
   const filters: string[] = ["order=cost_usd.desc"];

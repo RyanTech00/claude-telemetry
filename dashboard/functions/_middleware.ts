@@ -1,66 +1,77 @@
+/**
+ * Every /api/* request needs a signed-in user whose email is in ALLOWED_EMAILS,
+ * except the few routes below that check their own credentials.
+ *
+ * A valid Supabase session alone is not enough: anyone holding the project's
+ * anon key could sign up on Supabase directly and get one. The allowlist is
+ * checked here, on every request, so removing an email takes effect at once.
+ * Without ALLOWED_EMAILS nothing is open (it is required, see the README).
+ */
+
+import { allowedEmails } from "./_shared/supabase";
+
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
+  ALLOWED_EMAILS?: string;
 }
 
-// Routes that don't require authentication
-const PUBLIC_PATHS = [
-  "/api/auth/login",
+// Routes that check their own credentials.
+const PUBLIC_PATHS = new Set([
+  "/api/auth/login", // sends a magic link to allowed emails only
   "/api/auth/callback",
-  "/api/auth/me",
-  "/api/auth/telegram",
-  "/api/cron-check-notifications",
-  // Telegram button presses: checked against the secret Telegram sends with each call.
+  "/api/auth/telegram", // one-time codes, allowed emails only
+  "/api/cron-check-notifications", // X-Cron-Secret
+  // Agents asking for the alert checks: checked against the machine's own key.
+  "/api/agent-check",
+  // Telegram button presses and commands: checked against the secret Telegram sends with each call.
   "/api/telegram-webhook",
-];
+]);
 
-function isPublicPath(pathname: string): boolean {
-  return PUBLIC_PATHS.includes(pathname);
+const json = (data: unknown, status: number) =>
+  new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } });
+
+/** The path as the router may see it: decoded, single slashes, lower case. */
+function normalize(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname).replace(/\/{2,}/g, "/").toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 export const onRequest: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);
+  const path = normalize(url.pathname);
+  if (path === null) return json({ error: "Bad path" }, 400);
 
-  // Skip auth for non-API routes (static files, HTML, etc.)
-  if (!url.pathname.startsWith("/api/")) {
-    return context.next();
-  }
+  // Static files and pages.
+  if (!path.startsWith("/api/") && path !== "/api") return context.next();
+  // Exact routes only: "/API/x" or "//api/x" don't slip past as something else.
+  if (PUBLIC_PATHS.has(path) && url.pathname === path) return context.next();
 
-  // Skip auth for public auth routes
-  if (isPublicPath(url.pathname)) {
-    return context.next();
-  }
-
-  // Extract and validate Authorization header
   const authHeader = context.request.headers.get("Authorization");
-
-  if (!authHeader || !authHeader.startsWith("Bearer ")) {
-    return new Response(
-      JSON.stringify({ error: "Authentication required" }),
-      { status: 401, headers: { "Content-Type": "application/json" } },
-    );
+  if (!authHeader?.startsWith("Bearer ") || authHeader.length > 4096) {
+    return json({ error: "Authentication required" }, 401);
   }
 
-  const token = authHeader.slice(7);
-
-  // Validate token with Supabase Auth
-  const userResponse = await fetch(
-    `${context.env.SUPABASE_URL}/auth/v1/user`,
-    {
-      headers: {
-        apikey: context.env.SUPABASE_SERVICE_KEY,
-        Authorization: `Bearer ${token}`,
-      },
-    },
-  );
-
-  if (!userResponse.ok) {
-    return new Response(
-      JSON.stringify({ error: "Invalid or expired token" }),
-      { status: 401, headers: { "Content-Type": "application/json" } },
-    );
+  const allowed = allowedEmails(context.env);
+  if (allowed.length === 0) {
+    return json({ error: "The dashboard has no ALLOWED_EMAILS set: nobody can use it until it is (see the README)." }, 503);
   }
 
-  // Token is valid — proceed to the actual function
+  let userResponse: Response;
+  try {
+    userResponse = await fetch(`${context.env.SUPABASE_URL}/auth/v1/user`, {
+      headers: { apikey: context.env.SUPABASE_SERVICE_KEY, Authorization: authHeader },
+    });
+  } catch {
+    return json({ error: "Couldn't reach Supabase to check the sign-in." }, 502);
+  }
+  if (!userResponse.ok) return json({ error: "Invalid or expired token" }, 401);
+  const user = (await userResponse.json().catch(() => null)) as { email?: unknown } | null;
+  const email = typeof user?.email === "string" ? user.email.toLowerCase() : "";
+  if (!email || !allowed.includes(email)) return json({ error: "This account isn't allowed on this dashboard." }, 403);
+
   return context.next();
 };

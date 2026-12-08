@@ -30,13 +30,26 @@ export async function signedInUser(request: Request, env: SbEnv): Promise<{ id: 
   return { id: u.id, email: typeof u.email === "string" ? u.email.toLowerCase() : null };
 }
 
-/** ALLOWED_EMAILS, when set, decides who may change things (same rule as signing in). */
-export function mayChange(env: SbEnv, email: string | null): boolean {
-  const allowed = (env.ALLOWED_EMAILS || "")
+/** The emails that may use the dashboard. Empty means nobody can: the dashboard fails closed. */
+export function allowedEmails(env: { ALLOWED_EMAILS?: string }): string[] {
+  return (env.ALLOWED_EMAILS || "")
     .split(",")
-    .map((e) => e.trim().toLowerCase())
+    .map((e) => e.trim().toLowerCase().replace(/["\r\n]/g, ""))
     .filter(Boolean);
-  return allowed.length === 0 || (!!email && allowed.includes(email));
+}
+
+/** Whether this email is on ALLOWED_EMAILS (the middleware checks it too, for every /api call). */
+export function mayChange(env: SbEnv, email: string | null): boolean {
+  return !!email && allowedEmails(env).includes(email);
+}
+
+/** Compares two secrets in the same time whatever they hold. */
+export function sameSecret(a: string, b: string): boolean {
+  const ea = new TextEncoder().encode(a);
+  const eb = new TextEncoder().encode(b);
+  let diff = ea.length ^ eb.length;
+  for (let i = 0; i < Math.max(ea.length, eb.length); i++) diff |= (ea[i] ?? 0) ^ (eb[i] ?? 0);
+  return diff === 0;
 }
 
 export function json(data: unknown, status = 200): Response {

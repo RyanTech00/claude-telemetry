@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchRateLimits } from "../lib/api";
-import { rateLimitView, readingTime, type RateLimitView } from "../lib/rateLimits";
+import { pickLatest, rateLimitView, type RateLimitView } from "../lib/rateLimits";
+
+export { pickLatest };
 
 /** How often an open, visible page asks for the latest reading. */
 export const REFRESH_MS = 60_000;
@@ -14,24 +16,6 @@ export function rowKey(row: Row | null | undefined): string {
   if (!row) return "";
   const checked = (row.details as { checked_at?: unknown } | null | undefined)?.checked_at;
   return `${String(row.id ?? "")}|${String(row.timestamp ?? "")}|${String(checked ?? "")}`;
-}
-
-/**
- * The newest reading among these, by when it was last confirmed: a machine whose
- * agent keeps checking can hold an older row that is more recent than another
- * machine's last write. The limits are the account's, so the freshest one wins.
- */
-export function pickLatest(rows: Row[]): Row | null {
-  let best: Row | null = null;
-  let bestAt = -Infinity;
-  for (const r of rows) {
-    const at = readingTime(r);
-    if (at != null && at > bestAt) {
-      best = r;
-      bestAt = at;
-    }
-  }
-  return best;
 }
 
 /** The earliest reset time in a view that is still ahead, so the view can be redrawn when it passes. */

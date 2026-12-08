@@ -154,6 +154,20 @@ check("agent_updates: one open request per machine and version, versions must lo
 check("schema_migrations: row level security on, no access for anon/authenticated",
   (await q(db, "select relrowsecurity from pg_class where relname='schema_migrations'")) === "t" &&
   (await q(db, "select has_table_privilege('anon','public.schema_migrations','select') or has_table_privilege('authenticated','public.schema_migrations','select')")) === "f");
+check("010: every public table has row level security on",
+  (await q(db, "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname=$$public$$ and c.relkind=$$r$$ and not c.relrowsecurity")) === "0");
+check("010: anon and authenticated have no rights on any table, sequence or function",
+  (await q(db, "select count(*) from information_schema.role_table_grants where table_schema=$$public$$ and grantee in ($$anon$$,$$authenticated$$,$$PUBLIC$$)")) === "0" &&
+  (await q(db, "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname=$$public$$ and c.relkind=$$S$$ and (has_sequence_privilege($$anon$$, c.oid, $$usage$$) or has_sequence_privilege($$authenticated$$, c.oid, $$usage$$))")) === "0" &&
+  (await q(db, "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname=$$public$$ and (has_function_privilege($$anon$$, p.oid, $$execute$$) or has_function_privilege($$authenticated$$, p.oid, $$execute$$))")) === "0");
+check("010: a table created later gets no rights for anon either (default privileges)", await (async () => {
+  await q(db, "create table public.later_table (id int)");
+  const v = await q(db, "select has_table_privilege($$anon$$,$$public.later_table$$,$$select$$)");
+  await q(db, "drop table public.later_table");
+  return v === "f";
+})());
+check("010: notification_history can no longer be written with the anon key",
+  (await q(db, "select count(*) from pg_policies where schemaname=$$public$$ and policyname in ($$Service can insert notifications$$,$$Users insert own preferences$$,$$Users update own preferences$$)")) === "0");
 s = await get();
 check("then: up to date", s.data.current === latest && s.data.pending.length === 0 && s.data.tracked === true);
 mgmtCalls = [];
@@ -163,11 +177,11 @@ check("running it again changes nothing", r.status === 200 && r.data.applied.len
 // === B. A v0.3 database (001-005 run by hand)
 db = "migtest_b"; await freshDb(db, 5);
 s = await get();
-check("hand-updated database: found by its tables (005)", s.data.current === 5 && s.data.tracked === false && s.data.pending.map((m) => m.version).join() === "6,7,8,9");
+check("hand-updated database: found by its tables (005)", s.data.current === 5 && s.data.tracked === false && s.data.pending.map((m) => m.version).join() === "6,7,8,9,10");
 r = await post({ token: TOKEN });
-check("applies 006-009", r.status === 200 && r.data.applied.map((m) => m.version).join() === "6,7,8,9");
+check("applies 006-010", r.status === 200 && r.data.applied.map((m) => m.version).join() === "6,7,8,9,10");
 v = await versions();
-check("earlier ones recorded as found", v.join() === "1:found,2:found,3:found,4:found,5:found,6:dashboard,7:dashboard,8:dashboard,9:dashboard");
+check("earlier ones recorded as found", v.join() === "1:found,2:found,3:found,4:found,5:found,6:dashboard,7:dashboard,8:dashboard,9:dashboard,10:dashboard");
 
 // === C. A failing migration leaves nothing behind and stops
 db = "migtest_c"; await freshDb(db, 5);
@@ -177,18 +191,18 @@ check("stops at the failure and says why", r.status === 422 && r.data.applied.ma
   r.data.failed?.version === 7 && /division by zero/.test(r.data.failed.error));
 check("the failed migration left nothing behind", !(await exists("to_regclass('public.retention_settings')")) &&
   (await q(db, "select max(version) from schema_migrations")) === "6");
-check("008 and 009 were not attempted", !(await versions()).some((x) => /^[89]:/.test(x)));
+check("008 and later were not attempted", !(await versions()).some((x) => /^([89]|10):/.test(x)));
 mutate = (sql) => sql;
 r = await post({ token: TOKEN });
-check("after the fix, it continues from 007", r.status === 200 && r.data.applied.map((m) => m.version).join() === "7,8,9");
+check("after the fix, it continues from 007", r.status === 200 && r.data.applied.map((m) => m.version).join() === "7,8,9,10");
 
 // === D. Two updates at the same time
 db = "migtest_d"; await freshDb(db, 5);
 const [r1, r2] = await Promise.all([post({ token: TOKEN }), post({ token: TOKEN })]);
 const done = [...r1.data.applied, ...r2.data.applied].map((m) => m.version).sort().join();
-check("two at once: each migration applied exactly once", !r1.data.failed && !r2.data.failed && done === "6,7,8,9" &&
-  [...r1.data.skipped, ...r2.data.skipped].every((m) => [6, 7, 8, 9].includes(m.version)));
-check("... and recorded once", (await versions()).join() === "1:found,2:found,3:found,4:found,5:found,6:dashboard,7:dashboard,8:dashboard,9:dashboard");
+check("two at once: each migration applied exactly once", !r1.data.failed && !r2.data.failed && done === "10,6,7,8,9" &&
+  [...r1.data.skipped, ...r2.data.skipped].every((m) => [6, 7, 8, 9, 10].includes(m.version)));
+check("... and recorded once", (await versions()).join() === "1:found,2:found,3:found,4:found,5:found,6:dashboard,7:dashboard,8:dashboard,9:dashboard,10:dashboard");
 
 // === E. Safety
 db = "migtest_e"; await freshDb(db, 5);

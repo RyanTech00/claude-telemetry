@@ -560,6 +560,9 @@ fn release(version: &str, files: &[(&str, &[u8])], tamper: Option<&str>) -> Fake
         }
         net.files.insert(release_url(version, name), b);
     }
+    let sig = super::signing::test_key::sign_hex(sums.as_bytes());
+    net.files
+        .insert(release_url(version, "SHA256SUMS.sig"), sig.into_bytes());
     net.files
         .insert(release_url(version, "SHA256SUMS"), sums.into_bytes());
     net
@@ -577,6 +580,7 @@ fn installer(dir: &Path, net: FakeNet, reports: Option<&'static str>) -> Release
                 None => std::fs::read_to_string(p).ok(),
             }
         }),
+        keys: vec![super::signing::test_key::public()],
     }
 }
 
@@ -660,6 +664,59 @@ fn release_install_refuses_a_bad_checksum() {
     );
     assert_eq!(std::fs::read_to_string(main_local(&d.0)).unwrap(), "0.0.1");
     assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), 1);
+}
+
+/// A release whose SHA256SUMS lists the files correctly but isn't signed
+/// with the release key (missing, replaced, or signed by someone else) is
+/// refused before anything is downloaded or changed.
+#[test]
+fn release_install_needs_a_signed_sha256sums() {
+    let m = main_asset();
+    let sums_url = release_url("9.8.7", "SHA256SUMS");
+    let sig_url = release_url("9.8.7", "SHA256SUMS.sig");
+    // (what, change to the release: given the files and the two URLs)
+    type Change = fn(&mut FakeNet, &str, &str);
+    let cases: Vec<(&str, Change)> = vec![
+        ("no signature", |n, _, sig| {
+            n.files.remove(sig);
+        }),
+        ("another list", |n, sums, _| {
+            let mut s = n.files[sums].clone();
+            s.extend_from_slice(
+                format!(
+                    "{}  extra
+",
+                    "0".repeat(64)
+                )
+                .as_bytes(),
+            );
+            n.files.insert(sums.to_string(), s);
+        }),
+        ("someone else's key", |n, sums, sig| {
+            let other = ring::signature::Ed25519KeyPair::from_seed_unchecked(&[9u8; 32]).unwrap();
+            let s = crate::util::hex(other.sign(&n.files[sums]).as_ref());
+            n.files.insert(sig.to_string(), s.into_bytes());
+        }),
+    ];
+    for (what, change) in cases {
+        let d = TempDir::new("sig");
+        std::fs::write(main_local(&d.0), "0.0.1").unwrap();
+        let mut net = release("9.8.7", &[(&m, b"9.8.7")], None);
+        change(&mut net, &sums_url, &sig_url);
+        let a = installer(&d.0, net, None).install("9.8.7");
+        assert!(!a.ok, "{what}: {}", a.detail);
+        assert!(
+            a.detail.contains("signature") || a.detail.contains("not signed"),
+            "{what}: {}",
+            a.detail
+        );
+        assert_eq!(
+            std::fs::read_to_string(main_local(&d.0)).unwrap(),
+            "0.0.1",
+            "{what}"
+        );
+        assert_eq!(std::fs::read_dir(&d.0).unwrap().count(), 1, "{what}");
+    }
 }
 
 #[test]

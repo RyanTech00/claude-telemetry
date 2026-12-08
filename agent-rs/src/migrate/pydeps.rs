@@ -285,9 +285,10 @@ fn run_json(python: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
         .env("PYTHONIOENCODING", "utf-8")
         .env("PYTHONUTF8", "1")
         .env("PIP_DISABLE_PIP_VERSION_CHECK", "1")
-        .current_dir(std::env::temp_dir())
         .stdin(Stdio::null())
         .stderr(Stdio::piped());
+    // Not the shared temp folder: another user could plant a module there.
+    crate::util::python_private_cwd(&mut c);
     crate::util::no_window(&mut c);
     let o = c
         .output()
@@ -307,6 +308,7 @@ fn run_json(python: &Path, args: &[&str]) -> Result<serde_json::Value, String> {
 /// (Pythons older than 3.11 have no `-P`).
 pub fn inspect(python: &Path) -> Result<PyEnv, String> {
     let v = run_json(python, &["-P", "-c", PROBE])
+        .or_else(|_| run_json(python, &["-P", "-m", "pip", "inspect"]))
         .or_else(|_| run_json(python, &["-m", "pip", "inspect"]))?;
     Ok(PyEnv::from_inspect(python.to_path_buf(), &v))
 }
@@ -449,6 +451,7 @@ pub fn uninstall(plan: &Plan) -> Result<(), String> {
         .env("PYTHONIOENCODING", "utf-8")
         .env("PIP_DISABLE_PIP_VERSION_CHECK", "1")
         .stdin(Stdio::null());
+    crate::util::python_private_cwd(&mut c);
     crate::util::no_window(&mut c);
     let o = c.output().map_err(|e| e.to_string())?;
     if o.status.success() {

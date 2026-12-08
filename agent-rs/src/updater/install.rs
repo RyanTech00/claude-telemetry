@@ -10,8 +10,9 @@
 //!   is in the user site-packages), as the Python agent did.
 //! - **release** (everything else, e.g. `~/.claude-telemetry/bin/`): download
 //!   `cc-telemetry-<target>[.exe]` (and on Windows `cc-telemetryw-<target>.exe`)
-//!   from the GitHub release `vX`, check them against its `SHA256SUMS`, check
-//!   that the new binary reports version X, then swap them in.
+//!   from the GitHub release `vX`, check that its `SHA256SUMS` is signed with
+//!   the release key (`signing`), check the files against it, check that the
+//!   new binary reports version X, then swap them in.
 //!
 //! Swapping a running binary: the old file is renamed to `<name>.old` (Windows
 //! allows renaming a running exe, not overwriting it), the new one moved to
@@ -202,13 +203,19 @@ print(d.version, 'user' if u is not None and (p == u or u in p.parents) else 'sy
 ";
 
 /// Ask `python` for its cc-telemetry wheel: `(version, user_install)`.
+/// Run from the private config folder with `-P` (Python 3.11+: the current
+/// folder stays off `sys.path`), else without it, still from that folder.
 pub fn probe_python(python: &Path) -> Option<(String, bool)> {
-    let mut c = Command::new(python);
-    c.args(["-c", PROBE]);
-    let (code, out, _) = run_captured(c, PROBE_TIMEOUT).ok()?;
-    if code != Some(0) {
-        return None;
-    }
+    let run = |args: &[&str]| {
+        let mut c = Command::new(python);
+        c.args(args);
+        crate::util::python_private_cwd(&mut c);
+        match run_captured(c, PROBE_TIMEOUT) {
+            Ok((Some(0), out, _)) => Some(out),
+            _ => None,
+        }
+    };
+    let out = run(&["-P", "-c", PROBE]).or_else(|| run(&["-c", PROBE]))?;
     let line = out.lines().rev().find(|l| !l.trim().is_empty())?;
     let mut it = line.split_whitespace();
     let version = it.next()?.to_string();
@@ -415,6 +422,7 @@ impl Installer for PipInstaller {
         };
         let mut c = Command::new(&cmd[0]);
         c.args(&cmd[1..]);
+        crate::util::python_private_cwd(&mut c);
         let res = run_captured(c, PIP_TIMEOUT);
         if let Some(moved) = aside {
             restore_if_missing(&moved);
@@ -560,6 +568,8 @@ pub struct ReleaseInstaller {
     pub net: Box<dyn Net>,
     /// `<exe> --version`, replaceable in tests.
     pub version_of: VersionOf,
+    /// Keys a release's `SHA256SUMS` must be signed with.
+    pub keys: Vec<[u8; 32]>,
 }
 
 impl ReleaseInstaller {
@@ -569,6 +579,7 @@ impl ReleaseInstaller {
             targets: target_triples(),
             net,
             version_of: Box::new(binary_version),
+            keys: super::signing::release_keys(),
         }
     }
 
@@ -581,6 +592,13 @@ impl ReleaseInstaller {
             .net
             .get_bytes(&release_url(version, "SHA256SUMS"))
             .map_err(|e| format!("Could not download SHA256SUMS of v{version}: {e}"))?;
+        // The list must be ours, not only match the files.
+        let sig = self
+            .net
+            .get_bytes(&release_url(version, super::signing::SIG_ASSET))
+            .map_err(|e| format!("Could not download the signature of v{version}: {e}"))?;
+        super::signing::verify(&sums_raw, &sig, &self.keys)
+            .map_err(|e| format!("{e} Nothing was changed."))?;
         let sums = parse_sha256sums(&String::from_utf8_lossy(&sums_raw));
         let lookup = |name: &str| sums.iter().find(|(n, _)| n == name).map(|(_, h)| h.clone());
         let target = self

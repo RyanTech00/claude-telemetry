@@ -1,0 +1,6 @@
+# Public keys that sign the releases' SHA256SUMS (Ed25519, 64 hex characters
+# each, one per line). The agent installs a release only if SHA256SUMS.sig
+# was made with one of them. Added by release/release-key.mjs; to rotate,
+# add the new key, ship a release signed with the old one, then sign with
+# the new one.
+c5540568a1d7ac2ee5a068530f39bd0dda449aa0abc3c60ed79ed93f1b558e43  # added 2026-12-08

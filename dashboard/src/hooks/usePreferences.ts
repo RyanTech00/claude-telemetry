@@ -51,6 +51,18 @@ export function usePreferencesProvider() {
     fetchPreferences()
       .then((data) => {
         setPrefs(data);
+        // Alerts are written on the server: keep it told of this browser's time zone.
+        let tz: string | undefined;
+        try {
+          tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        } catch {
+          tz = undefined;
+        }
+        if (tz && data.notifications && data.notifications.time_zone !== tz) {
+          updatePreferences({ notifications: { ...data.notifications, time_zone: tz } })
+            .then((updated) => setPrefs(updated))
+            .catch((e) => { console.warn("Saving the time zone failed:", e.message); });
+        }
         // Migrate localStorage thresholds if they exist
         const localDaily = localStorage.getItem("alert_daily_threshold");
         const localWeekly = localStorage.getItem("alert_weekly_threshold");

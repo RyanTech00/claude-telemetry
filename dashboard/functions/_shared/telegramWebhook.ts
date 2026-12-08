@@ -1,6 +1,7 @@
 /**
- * Telegram buttons (the "Update agents now" button) need Telegram to call us:
- * a webhook at /api/telegram-webhook, set once the chat is connected. Telegram
+ * Telegram buttons ("Update agents now", "Mute 24 h") and commands (/status,
+ * /limits...) need Telegram to call us: a webhook at /api/telegram-webhook,
+ * set once the chat is connected. Telegram
  * sends our random secret in X-Telegram-Bot-Api-Secret-Token with every call;
  * that is how the webhook knows the call is real and whose bot it is.
  *
@@ -22,7 +23,25 @@ export interface TelegramConfig {
   link_code?: string | null;
   webhook_secret?: string | null;
   webhook_url?: string | null;
+  /** Which updates the webhook was set for: 2 = buttons and commands (0.5.1). */
+  webhook_version?: number | null;
+  /** No alerts on Telegram until then (ISO time), set with /mute or the button. */
+  muted_until?: string | null;
+  /** Why alerts stopped (the bot was blocked...); cleared when they are turned back on. */
+  last_error?: { at: string; message: string } | null;
 }
+
+export const WEBHOOK_VERSION = 2;
+
+/** The bot's command menu in Telegram. */
+export const COMMANDS = [
+  { command: "status", description: "Limits, spend and machines at a glance" },
+  { command: "limits", description: "Plan limits and when they reset" },
+  { command: "today", description: "Spend today and this month, top projects" },
+  { command: "mute", description: "Pause alerts: /mute 2h, /mute 1d (default 24 h)" },
+  { command: "unmute", description: "Turn alerts back on" },
+  { command: "help", description: "What this bot can do" },
+];
 
 export async function tg<T = unknown>(
   token: string,
@@ -60,7 +79,9 @@ export async function ensureWebhook(env: SbEnv, userId: string, cfg: TelegramCon
   if (!cfg?.bot_token || cfg.chat_id == null) return cfg;
   if (!origin.startsWith("https://")) return cfg; // Telegram only calls https (local dev: no buttons)
   const url = `${origin}${WEBHOOK_PATH}`;
-  if (cfg.webhook_secret && cfg.webhook_url === url) return cfg;
+  // Set before 0.5.1 (buttons only): set again so the commands reach us too.
+  const current = cfg.webhook_version === WEBHOOK_VERSION;
+  if (current && cfg.webhook_secret && cfg.webhook_url === url) return cfg;
   // A preview deployment (abc123.my-site.pages.dev) doesn't take the webhook from the main site.
   if (cfg.webhook_secret && cfg.webhook_url) {
     try {
@@ -73,11 +94,12 @@ export async function ensureWebhook(env: SbEnv, userId: string, cfg: TelegramCon
   const r = await tg(cfg.bot_token, "setWebhook", {
     url,
     secret_token: secret,
-    allowed_updates: ["callback_query"],
+    allowed_updates: ["callback_query", "message"],
     drop_pending_updates: true,
   });
   if (!r.ok) return cfg;
-  const next = { ...cfg, webhook_secret: secret, webhook_url: url };
+  await tg(cfg.bot_token, "setMyCommands", { commands: COMMANDS });
+  const next = { ...cfg, webhook_secret: secret, webhook_url: url, webhook_version: WEBHOOK_VERSION };
   return (await saveTelegram(env, userId, next)) ? next : cfg;
 }
 

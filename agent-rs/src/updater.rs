@@ -16,6 +16,7 @@
 //! Turn it off with `"features": {"remote_update": false}` in the agent config.
 
 mod install;
+pub mod signing;
 #[cfg(test)]
 mod tests;
 
@@ -60,13 +61,15 @@ pub struct Web;
 
 impl Net for Web {
     fn post_json(&self, url: &str, body: &Value) -> Result<u16, String> {
+        // The URL can carry a bot token: no redirects.
         crate::http::request("POST", url, &[], Some(body)).map(|r| r.status)
     }
     fn get_bytes(&self, url: &str) -> Result<Vec<u8>, String> {
         crate::http::get_bytes(url, &[])
     }
     fn get_json(&self, url: &str) -> Result<Value, String> {
-        let r = crate::http::request(
+        // GitHub's public API, no secret sent: redirects are fine.
+        let r = crate::http::request_public(
             "GET",
             url,
             &[

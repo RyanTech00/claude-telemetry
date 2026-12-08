@@ -162,7 +162,7 @@
   <rect class="card" x="698" y="88" width="228" height="96" rx="12"/>
   <text class="h" x="714" y="112" text-anchor="start">Pages Functions</text>
   <text class="sub" x="714" y="132" text-anchor="start">/api/* proxy — the keys stay here</text>
-  <text class="sub" x="714" y="150" text-anchor="start">Cron: alerts and daily retention</text>
+  <text class="sub" x="714" y="150" text-anchor="start">Alerts and retention, asked by agents</text>
   <text class="sub" x="714" y="168" text-anchor="start">Telegram bot: login codes, buttons</text>
   <line x1="812.0" y1="214" x2="812.0" y2="188" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#ab)"/>
   <text class="sub" x="822.0" y="205" text-anchor="start">fetch /api</text>

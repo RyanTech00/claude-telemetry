@@ -5,7 +5,7 @@
  *                                 with a one-time link code, return the t.me deep link
  *   { action: "verify" }          look for "/start <code>" in the bot's updates;
  *                                 when found, save the chat and say hello
- *   { action: "test" }            send a test message
+ *   { action: "test" }            send a test alert (the real layout)
  *   { action: "toggle", enabled } pause / resume without losing the setup
  *   { action: "disconnect" }      forget the token and chat
  *
@@ -13,6 +13,10 @@
  * bot gets a webhook so its buttons work (see _shared/telegramWebhook.ts).
  */
 
+import { sendTelegramMessage, toTelegram, zoneOf } from "../_shared/alertFormat";
+import { testAlert } from "../_shared/alerts";
+import { deliver } from "../_shared/alertDelivery";
+import { HELP } from "../_shared/telegramCommands";
 import { ensureWebhook, removeWebhook, tg, WEBHOOK_PATH, type TelegramConfig } from "../_shared/telegramWebhook";
 
 interface Env {
@@ -55,6 +59,12 @@ async function loadConfig(env: Env, userId: string): Promise<TelegramConfig | nu
   return rows[0]?.telegram ?? null;
 }
 
+async function timeZone(env: Env, userId: string): Promise<string> {
+  const res = await sb(env, `user_preferences?user_id=eq.${userId}&select=notifications`);
+  const rows = res.ok ? ((await res.json()) as Array<{ notifications?: { time_zone?: string } | null }>) : [];
+  return zoneOf(rows[0]?.notifications?.time_zone);
+}
+
 async function saveConfig(env: Env, userId: string, cfg: TelegramConfig | null): Promise<boolean> {
   const res = await sb(env, `user_preferences?user_id=eq.${userId}`, {
     method: "PATCH",
@@ -82,6 +92,8 @@ function publicView(cfg: TelegramConfig | null) {
     bot_username: cfg?.bot_username ?? null,
     chat_name: cfg?.chat_name ?? null,
     link: cfg?.bot_username && cfg?.link_code ? `https://t.me/${cfg.bot_username}?start=${cfg.link_code}` : null,
+    muted_until: cfg?.muted_until && Date.parse(cfg.muted_until) > Date.now() ? cfg.muted_until : null,
+    last_error: cfg?.last_error ?? null,
   };
 }
 
@@ -173,27 +185,26 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       // Acknowledge the updates so they are not read again.
       await tg(current.bot_token, "getUpdates", { offset: match.update_id + 1, timeout: 0 });
       await saveConfig(env, userId, cfg);
-      await sendTelegram(
-        current.bot_token,
-        chat.id,
-        "<b>Claude Telemetry connected</b>\nYou will get alerts here when a project budget or a rate limit reaches 90%, before your plan renews, and when a new version is out.",
-      );
+      await sendTelegram(current.bot_token, chat.id, `✅ <b>Connected</b>\n${HELP.split("\n").slice(1).join("\n")}`);
       return json(publicView(await ensureWebhook(env, userId, cfg, new URL(request.url).origin)));
     }
 
     case "test": {
       if (!current?.bot_token || current.chat_id == null) return json({ error: "Telegram is not connected." }, 400);
-      const ok = await sendTelegram(
-        current.bot_token,
-        current.chat_id,
-        "<b>Claude Telemetry - Test</b>\nTelegram alerts are working.",
+      const origin = new URL(request.url).origin;
+      const alert = testAlert("Telegram", await timeZone(env, userId));
+      const { bot_token: token, chat_id: chatId } = current;
+      // Recorded like an alert, so the next test replaces this one in the chat.
+      const sent = await deliver(env, userId, alert, { channel: "telegram", token, chatId }, () =>
+        sendTelegramMessage(token, chatId, toTelegram(alert, origin.startsWith("https://") ? origin : null)),
       );
-      return ok ? json({ ok: true }) : json({ error: "Telegram did not accept the message. Did you block the bot?" }, 502);
+      return sent.ok ? json({ ok: true }) : json({ error: sent.error ?? "Telegram did not accept the message." }, 502);
     }
 
     case "toggle": {
       if (!current?.bot_token || current.chat_id == null) return json({ error: "Telegram is not connected." }, 400);
-      const cfg = { ...current, enabled: !!body.enabled };
+      // Turning alerts back on clears the reason they stopped, and any mute.
+      const cfg = body.enabled ? { ...current, enabled: true, last_error: null, muted_until: null } : { ...current, enabled: false };
       await saveConfig(env, userId, cfg);
       return json(publicView(cfg));
     }

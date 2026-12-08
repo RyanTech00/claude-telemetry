@@ -321,7 +321,9 @@ impl PlanUsage {
         }
         full.insert("claudeAiOauth".into(), Value::Object(cur.clone()));
         let tmp = with_suffix(&self.credentials, ".cc-telemetry.tmp");
-        std::fs::write(&tmp, dumps(&Value::Object(full), false, false))
+        // Claude Code keeps this file owner-only (0600 on Unix); the temp file
+        // that replaces it is created that way, so the rename keeps it so.
+        crate::util::write_new_private(&tmp, dumps(&Value::Object(full), false, false).as_bytes())
             .and_then(|_| std::fs::rename(&tmp, &self.credentials))
             .map_err(|_| Fail::Unexpected("OSError"))?;
         Ok(Some(cur))
@@ -1032,7 +1034,8 @@ fn read_keychain() -> Option<Value> {
     }
     use std::io::Read;
     use std::process::{Command, Stdio};
-    let mut child = Command::new("security")
+    // By full path, so no other `security` earlier on PATH answers instead.
+    let mut child = Command::new("/usr/bin/security")
         .args([
             "find-generic-password",
             "-s",

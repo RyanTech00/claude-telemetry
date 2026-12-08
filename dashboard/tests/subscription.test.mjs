@@ -59,24 +59,27 @@ globalThis.fetch = async (input, init = {}) => {
   const path = url.pathname.replace("/rest/v1/", "");
   if (path === "user_preferences") return json([prefs]);
   if (path === "rate_limits") {
-    if (url.searchParams.get("select") === "details") {
+    const row = { id: 1, timestamp: new Date(now - 5 * 60_000).toISOString(), window_5h_percent: limits[0], window_1w_percent: limits[1] };
+    if (url.searchParams.get("select").includes("details")) {
       if (legacyDb) return json({ code: "42703", message: "column rate_limits.details does not exist" }, 400);
-      return json(sub ? [{ details: { limits: [], subscription: sub } }] : []);
+      return json([{ ...row, source: "claude", details: { limits: [], ...(sub ? { subscription: sub } : {}) } }]);
     }
-    return json([{ window_5h_percent: limits[0], window_1w_percent: limits[1] }]);
+    return json([row]);
   }
   if (path === "notification_history") {
     if ((init.method ?? "GET") === "POST") { history.push(JSON.parse(init.body)); return json(null, 201); }
+    if (!url.searchParams.get("type")) return json([]); // replacing earlier messages: covered in notifications.test.mjs
     const type = url.searchParams.get("type").slice(3);
+    const channel = url.searchParams.get("channel")?.slice(3);
     const since = Date.parse(url.searchParams.get("sent_at").slice(4));
-    return json(history.filter((h) => h.type === type && (h.sent_at ?? Date.now()) >= since));
+    return json(history.filter((h) => h.type === type && (!channel || h.channel === channel) && (h.sent_at ?? Date.now()) >= since));
   }
   if (path === "rpc/apply_retention") return json({ skipped: true });
   if (path === "rpc/get_project_costs") return json([]);
   throw new Error("unexpected " + url);
 };
-const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret" };
-const run = async (secret = "s3cret") => {
+const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret-0123456789" };
+const run = async (secret = "s3cret-0123456789") => {
   const r = await cron.onRequestPost({ request: new Request("https://app.test/api/cron-check-notifications", { method: "POST", headers: { "X-Cron-Secret": secret } }), env });
   return { status: r.status, data: await r.json() };
 };
@@ -95,7 +98,7 @@ check("cron still needs its secret", (await run("wrong")).status === 401 && tele
 sub = makeSub(66); reset();
 let r = await run();
 check("3 days before: one Telegram reminder", r.status === 200 && telegrams.length === 1 &&
-  telegrams[0].includes("Claude plan renews soon") && telegrams[0].includes("<b>Max 5x</b>") && telegrams[0].includes("in 3 days") &&
+  telegrams[0].includes("Your Max 5x plan renews in 3 days") && telegrams[0].includes("<b>Max 5x</b>") &&
   history[0].type.endsWith("_3d"));
 await run();
 check("... sent only once, even on later runs", telegrams.length === 1);
@@ -105,7 +108,7 @@ check("... and not again the next day", telegrams.length === 1);
 
 sub = makeSub(20);
 await run();
-check("the day before: a second reminder", telegrams.length === 2 && telegrams[1].includes("in 20 hours") && history.at(-1).type.endsWith("_1d"));
+check("the day before: a second reminder", telegrams.length === 2 && telegrams[1].includes("renews in 20 hours") && history.at(-1).type.endsWith("_1d"));
 await run();
 check("... also only once", telegrams.length === 2);
 
@@ -150,10 +153,10 @@ check("plan text is escaped for Telegram", telegrams[0].includes("&lt;b&gt;x&lt;
 // --- 90% limit alerts remind you of free limit resets
 sub = null; reset(); limits = [95, 92];
 await run();
-const limitMsgs = telegrams.filter((t) => t.includes("rate limit at"));
+const limitMsgs = telegrams.filter((t) => t.includes("limit at"));
 check("limit alerts at 90%+ mention free limit resets (5-hour and weekly)", limitMsgs.length === 2 &&
   limitMsgs.every((t) => t.includes("free limit resets") && t.includes("<b>Settings → Usage</b>")) &&
-  limitMsgs.some((t) => t.includes("5-hour rate limit at <b>95.0%</b>")));
+  limitMsgs.some((t) => t.includes("5-hour limit at 95%") && t.includes("<b>95%</b>")));
 limits = [10, 20];
 
 console.log(results.join("\n"));

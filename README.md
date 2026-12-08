@@ -50,7 +50,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
 - **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
-- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack webhooks, for budget and rate limit thresholds, plan renewals and new releases (on Telegram with a button that updates your agents)
+- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack/JSON webhooks, for project budgets and plan limits at 90% and 100%, plan renewals and new releases (on Telegram with a button that updates your agents). Each alert goes out once per channel, in your time zone, with a link to the right page; the Telegram bot also answers `/status`, `/limits`, `/today` and `/mute 2h`
 - **Every Claude model** — families and versions (Opus, Sonnet, Haiku, Fable, and future ones) are detected from your data
 - **Light and dark theme** — or follow the system setting
 - **Setup wizard** (`cc-telemetry setup`) — one command configures hooks, MCP, statusline, daemon
@@ -73,6 +73,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
    7. [`supabase/migrations/007_retention_and_fixes.sql`](supabase/migrations/007_retention_and_fixes.sql)
    8. [`supabase/migrations/008_plan_usage.sql`](supabase/migrations/008_plan_usage.sql)
    9. [`supabase/migrations/009_versions_and_updates.sql`](supabase/migrations/009_versions_and_updates.sql)
+   10. [`supabase/migrations/010_app_settings.sql`](supabase/migrations/010_app_settings.sql)
 
    Or skip this step: once the dashboard is up and you've signed in, *Settings → Database* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
@@ -90,7 +91,7 @@ npx wrangler pages project create claude-telemetry
 npx wrangler pages secret put SUPABASE_URL        # paste Project URL
 npx wrangler pages secret put SUPABASE_SERVICE_KEY # paste service_role key
 npx wrangler pages secret put ALLOWED_EMAILS       # e.g. "you@email.com,friend@email.com"
-npx wrangler pages secret put CRON_SECRET          # random string for webhook cron auth
+npx wrangler pages secret put CRON_SECRET          # random string, for an external scheduler (optional from 0.5.1)
 # Optional, for forks: follow your own releases (default RyanTech00/claude-telemetry)
 # npx wrangler pages secret put GITHUB_REPO        # e.g. "you/claude-telemetry"
 # Optional: a GitHub token with no scopes, so release checks never hit the anonymous API limit
@@ -188,14 +189,16 @@ Coming from the Python agent (0.4.x)? `pip install -U cc-telemetry` installs the
 
 ## Security
 
-- **Dashboard access**: Only emails listed in `ALLOWED_EMAILS` can log in. Set via:
+- **Dashboard access**: only emails listed in `ALLOWED_EMAILS` can sign in and use the API; every `/api` call checks it. Without it nobody gets in (it fails closed). Set via:
   ```bash
   npx wrangler pages secret put ALLOWED_EMAILS
   # value: "you@email.com" or "you@email.com,teammate@email.com"
   ```
-- **API proxy**: All Supabase keys are server-side only (Cloudflare Workers). Zero secrets in the browser bundle.
-- **Agent auth**: Each machine uses a unique API key stored locally in `~/.claude-telemetry/config.json`.
-- **RLS**: Row-Level Security ensures each user only sees their own machines and data.
+- **Supabase sign-ups**: turn off *Authentication → Sign In / Providers → Allow new users to sign up*. The dashboard creates the accounts it needs for allowed emails itself.
+- **API proxy**: All Supabase keys are server-side only (Cloudflare Pages Functions). Zero secrets in the browser bundle, and the browser gets a strict Content-Security-Policy.
+- **Agents**: the config (`~/.claude-telemetry/config.json`) holds the service key and is readable only by you. `setup --non-interactive` reads the key from `CC_TELEMETRY_SUPABASE_KEY`, so it stays out of the process list. Agents call Supabase over HTTPS only and don't follow redirects with the key.
+- **Database**: Row-Level Security on every table, and the `anon` / `authenticated` roles have no access at all; only the service key reads or writes.
+- **Reporting a problem**: see [SECURITY.md](SECURITY.md).
 
 ## Uninstall
 
@@ -288,4 +291,4 @@ MIT — see [LICENSE](LICENSE)
 
 ## Author
 
-Ryan Barbosa — ryan@ryanbarbosa.com
+Ryan Barbosa — [@RyanTech00](https://github.com/RyanTech00)
