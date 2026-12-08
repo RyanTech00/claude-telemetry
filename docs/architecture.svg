@@ -1,165 +1,212 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 440" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 566" fill="none" role="img" aria-label="claude-telemetry architecture: a native agent on each PC syncs Claude Code usage to Supabase; a dashboard on Cloudflare Pages reads it through a server-side proxy">
   <style>
     text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
-    .title { font-size: 15px; font-weight: 600; fill: #c9d1d9; }
-    .label { font-size: 12px; font-weight: 500; fill: #c9d1d9; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace; }
+    .title { font-size: 15px; font-weight: 650; fill: #e6edf3; }
+    .h { font-size: 13px; font-weight: 600; fill: #e6edf3; }
     .sub { font-size: 11px; fill: #8b949e; }
-    .tag { font-size: 10px; fill: #8b949e; }
+    .row { font-size: 11.5px; fill: #c9d1d9; }
+    .cap { font-size: 9.5px; font-weight: 600; letter-spacing: 0.08em; fill: #6e7681; }
+    .lbl { font-size: 10px; font-weight: 600; }
+    .panel { fill: #0d1117; stroke: #30363d; stroke-width: 1; }
+    .card { fill: #161b22; stroke: #30363d; stroke-width: 1; }
+    .agent { fill: #161b22; stroke: url(#rust); stroke-width: 1.6; }
+    .bar { fill: #161b22; stroke: #30363d; stroke-width: 1; }
+    .chip-blue { fill: #1f6feb1f; stroke: #1f6feb80; stroke-width: 0.8; }
+    .chip-green { fill: #2386361f; stroke: #23863699; stroke-width: 0.8; }
+    .chip-amber { fill: #bb80091f; stroke: #bb800999; stroke-width: 0.8; }
+    .chip-purple { fill: #8957e51f; stroke: #8957e599; stroke-width: 0.8; }
+    .chip-gray { fill: #6e76811a; stroke: #6e768166; stroke-width: 0.8; }
+    .chip-orange { fill: #f0883e1f; stroke: #f0883e99; stroke-width: 0.8; }
+    .mono { font-size: 10px !important; }
+    .chip-t-blue { font-size: 10.5px; fill: #79c0ff; }
+    .chip-t-green { font-size: 10.5px; fill: #56d364; }
+    .chip-t-amber { font-size: 10.5px; fill: #e3b341; }
+    .chip-t-purple { font-size: 10.5px; fill: #d2a8ff; }
+    .chip-t-gray { font-size: 10.5px; fill: #8b949e; }
+    .chip-t-orange { font-size: 10.5px; fill: #ffa657; }
+    .dot-ok { fill: #3fb950; }
     @media (prefers-color-scheme: light) {
-      .title, .label { fill: #24292f; }
-      .sub, .tag { fill: #57606a; }
+      .title, .h { fill: #1f2328; }
+      .row { fill: #31363c; }
+      .sub { fill: #59636e; }
+      .cap { fill: #818b98; }
+      .panel { fill: #f6f8fa; stroke: #d1d9e0; }
+      .card, .agent, .bar { fill: #ffffff; }
+      .card, .bar { stroke: #d1d9e0; }
+      .chip-t-blue { fill: #0969da; }
+      .chip-t-green { fill: #1a7f37; }
+      .chip-t-amber { fill: #9a6700; }
+      .chip-t-purple { fill: #8250df; }
+      .chip-t-gray { fill: #59636e; }
+      .chip-t-orange { fill: #bc4c00; }
     }
   </style>
-
   <defs>
-    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1 1L9 5L1 9" fill="none" stroke="#58a6ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <linearGradient id="rust" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f0883e"/>
+      <stop offset="1" stop-color="#bc8cff"/>
+    </linearGradient>
+    <marker id="ag" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#3fb950" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
-    <marker id="arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1 1L9 5L1 9" fill="none" stroke="#3fb950" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <marker id="aa" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#d29922" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
-    <marker id="arr-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1 1L9 5L1 9" fill="none" stroke="#d29922" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <marker id="ap" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#bc8cff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="ab" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1L9 5L1 9" fill="none" stroke="#58a6ff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
   </defs>
 
-  <!-- ═══════════ ENDPOINTS SECTION ═══════════ -->
-  <rect x="20" y="20" width="250" height="360" rx="16" stroke="#30363d" stroke-width="1" fill="#0d1117" fill-opacity="0.6"/>
-  <text class="title" x="40" y="50">Endpoints</text>
-  <text class="sub" x="40" y="68">Agent on each PC</text>
-
-  <!-- PC Cards -->
-  <rect x="40" y="88" width="210" height="44" rx="8" fill="#161b22" stroke="#21262d" stroke-width="1"/>
-  <circle cx="58" cy="110" r="6" fill="#3fb950"/>
-  <text class="label" x="72" y="114">PC 1 — Desktop</text>
-
-  <rect x="40" y="142" width="210" height="44" rx="8" fill="#161b22" stroke="#21262d" stroke-width="1"/>
-  <circle cx="58" cy="164" r="6" fill="#3fb950"/>
-  <text class="label" x="72" y="168">PC 2 — Laptop</text>
-
-  <rect x="40" y="196" width="210" height="44" rx="8" fill="#161b22" stroke="#21262d" stroke-width="1"/>
-  <circle cx="58" cy="218" r="6" fill="#58a6ff"/>
-  <text class="label" x="72" y="222">PC 3 — Work</text>
-
-  <rect x="40" y="250" width="210" height="44" rx="8" fill="#161b22" stroke="#21262d" stroke-width="1"/>
-  <circle cx="58" cy="272" r="6" fill="#8b949e"/>
-  <text class="label" x="72" y="276">PC N — ...</text>
-
-  <!-- Tech tags -->
-  <rect x="40" y="310" width="78" height="22" rx="11" fill="#1f3a1f" stroke="#238636" stroke-width="0.5"/>
-  <text x="79" y="325" text-anchor="middle" font-size="10" fill="#3fb950">native agent</text>
-
-  <rect x="126" y="310" width="54" height="22" rx="11" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text x="153" y="325" text-anchor="middle" font-size="10" fill="#58a6ff">hooks</text>
-
-  <rect x="188" y="310" width="62" height="22" rx="11" fill="#272230" stroke="#8957e5" stroke-width="0.5"/>
-  <text x="219" y="325" text-anchor="middle" font-size="10" fill="#bc8cff">daemon</text>
-
-  <text class="tag" x="40" y="356">Reads ~/.claude/projects/*.jsonl</text>
-  <text class="tag" x="40" y="370">Sync after each answer · daemon as backup</text>
-
-  <!-- ═══════════ SUPABASE SECTION ═══════════ -->
-  <rect x="320" y="20" width="200" height="360" rx="16" stroke="#30363d" stroke-width="1" fill="#0d1117" fill-opacity="0.6"/>
-  <text class="title" x="340" y="50">Supabase</text>
-  <text class="sub" x="340" y="68">PostgreSQL (free tier)</text>
-
-  <!-- Tables -->
-  <rect x="340" y="88" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="378" y="106" text-anchor="middle">daily_usage</text>
-  <rect x="424" y="88" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="462" y="106" text-anchor="middle">sessions</text>
-  <rect x="340" y="124" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="378" y="142" text-anchor="middle">blocks</text>
-  <rect x="424" y="124" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="462" y="142" text-anchor="middle">effort_usage</text>
-  <rect x="340" y="160" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="378" y="178" text-anchor="middle">rate_limits</text>
-  <rect x="424" y="160" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="462" y="178" text-anchor="middle">stats_extra</text>
-  <rect x="340" y="196" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="378" y="214" text-anchor="middle">machines</text>
-  <rect x="424" y="196" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="462" y="214" text-anchor="middle">sync_log</text>
-  <rect x="340" y="232" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="sub" x="378" y="250" text-anchor="middle">users</text>
-  <rect x="424" y="232" width="76" height="28" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="462" y="250" text-anchor="middle">+5 more</text>
-
-  <!-- Supabase tech tags -->
-  <rect x="340" y="280" width="40" height="22" rx="11" fill="#1f3a1f" stroke="#238636" stroke-width="0.5"/>
-  <text x="360" y="295" text-anchor="middle" font-size="10" fill="#3fb950">RLS</text>
-
-  <rect x="390" y="280" width="40" height="22" rx="11" fill="#332a1a" stroke="#d29922" stroke-width="0.5"/>
-  <text x="410" y="295" text-anchor="middle" font-size="10" fill="#d29922">Auth</text>
-
-  <rect x="440" y="280" width="60" height="22" rx="11" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text x="470" y="295" text-anchor="middle" font-size="10" fill="#58a6ff">RPC fn</text>
-
-  <text class="tag" x="340" y="326">Row-Level Security</text>
-  <text class="tag" x="340" y="340">Magic Link Auth</text>
-  <text class="tag" x="340" y="354">500MB free</text>
-
-  <!-- ═══════════ CLOUDFLARE SECTION ═══════════ -->
-  <rect x="570" y="20" width="250" height="360" rx="16" stroke="#30363d" stroke-width="1" fill="#0d1117" fill-opacity="0.6"/>
-  <text class="title" x="590" y="50">Cloudflare</text>
-  <text class="sub" x="590" y="68">Pages + Workers (free)</text>
-
-  <!-- Worker proxy -->
-  <rect x="590" y="88" width="210" height="56" rx="8" fill="#332a1a" stroke="#d29922" stroke-width="0.5"/>
-  <text class="label" x="695" y="112" text-anchor="middle">Pages Functions</text>
-  <text class="sub" x="695" y="128" text-anchor="middle">/api/* proxy — secrets here</text>
-
-  <!-- Dashboard -->
-  <rect x="590" y="158" width="210" height="56" rx="8" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="label" x="695" y="182" text-anchor="middle">React Dashboard</text>
-  <text class="sub" x="695" y="198" text-anchor="middle">Recharts + Tailwind</text>
-
-  <!-- Pages -->
-  <rect x="590" y="226" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="623" y="242" text-anchor="middle">Overview</text>
-  <rect x="662" y="226" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="695" y="242" text-anchor="middle">Daily</text>
-  <rect x="734" y="226" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="767" y="242" text-anchor="middle">Sessions</text>
-  <rect x="590" y="255" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="623" y="271" text-anchor="middle">Projects</text>
-  <rect x="662" y="255" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="695" y="271" text-anchor="middle">Models</text>
-  <rect x="734" y="255" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="767" y="271" text-anchor="middle">Blocks</text>
-  <rect x="590" y="284" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="623" y="300" text-anchor="middle">Limits</text>
-  <rect x="662" y="284" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="695" y="300" text-anchor="middle">Insights</text>
-  <rect x="734" y="284" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="767" y="300" text-anchor="middle">Machines</text>
-  <rect x="590" y="313" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="623" y="329" text-anchor="middle">Deploy</text>
-  <rect x="662" y="313" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="695" y="329" text-anchor="middle">Settings</text>
-
-  <!-- Cloudflare tech tags -->
-  <rect x="590" y="346" width="90" height="22" rx="11" fill="#2a1a1a" stroke="#f85149" stroke-width="0.5"/>
-  <text x="635" y="361" text-anchor="middle" font-size="10" fill="#f85149">zero exposed keys</text>
-
-  <rect x="690" y="346" width="70" height="22" rx="11" fill="#272230" stroke="#8957e5" stroke-width="0.5"/>
-  <text x="725" y="361" text-anchor="middle" font-size="10" fill="#bc8cff">dark theme</text>
-
-  <!-- ═══════════ ARROWS ═══════════ -->
-  <!-- Agents → Supabase -->
-  <line x1="250" y1="110" x2="336" y2="106" stroke="#3fb950" stroke-width="1.5" marker-end="url(#arr-g)"/>
-  <line x1="250" y1="164" x2="336" y2="152" stroke="#3fb950" stroke-width="1.5" marker-end="url(#arr-g)"/>
-  <line x1="250" y1="218" x2="336" y2="198" stroke="#3fb950" stroke-width="1.5" marker-end="url(#arr-g)"/>
-  <line x1="250" y1="272" x2="336" y2="244" stroke="#3fb950" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr-g)"/>
-
-  <!-- Supabase ← Cloudflare Worker -->
-  <line x1="570" y1="116" x2="504" y2="152" stroke="#d29922" stroke-width="1.5" marker-end="url(#arr-a)"/>
-
-  <!-- Arrow labels -->
-  <text x="283" y="100" font-size="10" fill="#3fb950">HTTPS</text>
-  <text x="530" y="124" font-size="10" fill="#d29922">secrets</text>
-
-  <!-- ═══════════ BOTTOM BAR ═══════════ -->
-  <rect x="20" y="400" width="800" height="30" rx="8" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text x="420" y="420" text-anchor="middle" font-size="11" fill="#8b949e">Agent reads and prices the JSONL logs itself  ·  Worker proxies with server-side secrets  ·  Dashboard shows aggregated multi-PC analytics</text>
+  <rect class="panel" x="16" y="16" width="292" height="480" rx="18"/>
+  <circle cx="42" cy="46" r="5" fill="#3fb950"/>
+  <text class="title" x="56" y="51" text-anchor="start">Each PC</text>
+  <text class="sub" x="36" y="72" text-anchor="start">Windows · macOS · Linux — one agent per machine</text>
+  <rect class="card" x="34" y="88" width="256" height="104" rx="12"/>
+  <text class="h" x="50" y="112" text-anchor="start">Claude Code</text>
+  <rect class="chip-gray" x="50" y="124" width="224" height="24" rx="12.0"/>
+  <text class="chip-t-gray mono" x="162.0" y="140.0" text-anchor="middle">~/.claude/projects/*.jsonl</text>
+  <rect class="chip-blue" x="50.0" y="156" width="69.33333333333333" height="24" rx="12.0"/>
+  <text class="chip-t-blue" x="84.66666666666666" y="172.0" text-anchor="middle">hooks</text>
+  <rect class="chip-amber" x="127.33333333333333" y="156" width="69.33333333333333" height="24" rx="12.0"/>
+  <text class="chip-t-amber" x="162.0" y="172.0" text-anchor="middle">status line</text>
+  <rect class="chip-purple" x="204.66666666666666" y="156" width="69.33333333333333" height="24" rx="12.0"/>
+  <text class="chip-t-purple" x="239.33333333333331" y="172.0" text-anchor="middle">MCP</text>
+  <line x1="162.0" y1="196" x2="162.0" y2="222" stroke="#3fb950" stroke-width="1.5" marker-end="url(#ag)"/>
+  <text class="sub" x="172.0" y="213" text-anchor="start">logs + events</text>
+  <rect class="agent" x="34" y="228" width="256" height="196" rx="12"/>
+  <text class="h" x="50" y="254" text-anchor="start">cc-telemetry agent</text>
+  <rect class="chip-orange" x="192" y="240" width="82" height="20" rx="10.0"/>
+  <text class="chip-t-orange" x="233.0" y="254.0" text-anchor="middle">Rust · ~3 MB</text>
+  <circle cx="56" cy="280" r="2.6" fill="url(#rust)"/>
+  <text class="row" x="66" y="284" text-anchor="start">Parses and prices the logs itself</text>
+  <circle cx="56" cy="302" r="2.6" fill="url(#rust)"/>
+  <text class="row" x="66" y="306" text-anchor="start">Same numbers as ccusage</text>
+  <circle cx="56" cy="324" r="2.6" fill="url(#rust)"/>
+  <text class="row" x="66" y="328" text-anchor="start">Syncs after every answer (hooks)</text>
+  <circle cx="56" cy="346" r="2.6" fill="url(#rust)"/>
+  <text class="row" x="66" y="350" text-anchor="start">Daemon as backup, every 60 min</text>
+  <circle cx="56" cy="368" r="2.6" fill="url(#rust)"/>
+  <text class="row" x="66" y="372" text-anchor="start">Watches the plan limits (5 h, week)</text>
+  <circle cx="56" cy="390" r="2.6" fill="url(#rust)"/>
+  <text class="row" x="66" y="394" text-anchor="start">Updates itself from the dashboard</text>
+  <rect class="card" x="34.0" y="440" width="58.0" height="28" rx="8"/>
+  <circle cx="48.0" cy="454" r="4" fill="#3fb950"/>
+  <text class="row" x="58.0" y="458" text-anchor="start">PC 1</text>
+  <rect class="card" x="100.0" y="440" width="58.0" height="28" rx="8"/>
+  <circle cx="114.0" cy="454" r="4" fill="#3fb950"/>
+  <text class="row" x="124.0" y="458" text-anchor="start">PC 2</text>
+  <rect class="card" x="166.0" y="440" width="58.0" height="28" rx="8"/>
+  <circle cx="180.0" cy="454" r="4" fill="#58a6ff"/>
+  <text class="row" x="190.0" y="458" text-anchor="start">PC 3</text>
+  <rect class="card" x="232.0" y="440" width="58.0" height="28" rx="8"/>
+  <circle cx="246.0" cy="454" r="4" fill="#6e7681"/>
+  <text class="row" x="256.0" y="458" text-anchor="start">PC N</text>
+  <rect class="panel" x="368" y="16" width="252" height="480" rx="18"/>
+  <circle cx="394" cy="46" r="5" fill="#3ecf8e"/>
+  <text class="title" x="408" y="51" text-anchor="start">Supabase</text>
+  <text class="sub" x="388" y="72" text-anchor="start">PostgreSQL · free tier</text>
+  <text class="cap" x="388" y="98" text-anchor="start">USAGE</text>
+  <rect class="chip-blue" x="388.0" y="106" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-blue mono" x="439.0" y="122.0" text-anchor="middle">daily_usage</text>
+  <rect class="chip-blue" x="498.0" y="106" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-blue mono" x="549.0" y="122.0" text-anchor="middle">sessions</text>
+  <rect class="chip-blue" x="388.0" y="134" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-blue mono" x="439.0" y="150.0" text-anchor="middle">blocks</text>
+  <rect class="chip-blue" x="498.0" y="134" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-blue mono" x="549.0" y="150.0" text-anchor="middle">effort_usage</text>
+  <text class="cap" x="388" y="178" text-anchor="start">LIMITS</text>
+  <rect class="chip-amber" x="388.0" y="186" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-amber mono" x="439.0" y="202.0" text-anchor="middle">rate_limits</text>
+  <rect class="chip-amber" x="498.0" y="186" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-amber mono" x="549.0" y="202.0" text-anchor="middle">stats_extra</text>
+  <text class="cap" x="388" y="230" text-anchor="start">FLEET</text>
+  <rect class="chip-green" x="388.0" y="238" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-green mono" x="439.0" y="254.0" text-anchor="middle">machines</text>
+  <rect class="chip-green" x="498.0" y="238" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-green mono" x="549.0" y="254.0" text-anchor="middle">sync_log</text>
+  <rect class="chip-green" x="388.0" y="266" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-green mono" x="439.0" y="282.0" text-anchor="middle">agent_updates</text>
+  <rect class="chip-green" x="498.0" y="266" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-green mono" x="549.0" y="282.0" text-anchor="middle">machine_owners</text>
+  <text class="cap" x="388" y="310" text-anchor="start">ACCOUNTS</text>
+  <rect class="chip-purple" x="388.0" y="318" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-purple mono" x="439.0" y="334.0" text-anchor="middle">users</text>
+  <rect class="chip-purple" x="498.0" y="318" width="102.0" height="24" rx="12.0"/>
+  <text class="chip-t-purple mono" x="549.0" y="334.0" text-anchor="middle">user_preferences</text>
+  <rect class="chip-purple" x="388.0" y="346" width="212.0" height="24" rx="12.0"/>
+  <text class="chip-t-purple mono" x="494.0" y="362.0" text-anchor="middle">notification_history</text>
+  <rect class="chip-purple" x="388.0" y="374" width="212.0" height="24" rx="12.0"/>
+  <text class="chip-t-purple mono" x="494.0" y="390.0" text-anchor="middle">retention_settings</text>
+  <rect class="chip-green" x="388" y="440" width="33.8" height="22" rx="11.0"/>
+  <text class="chip-t-green" x="404.9" y="455.0" text-anchor="middle">RLS</text>
+  <rect class="chip-amber" x="429.8" y="440" width="40.4" height="22" rx="11.0"/>
+  <text class="chip-t-amber" x="450.0" y="455.0" text-anchor="middle">Auth</text>
+  <rect class="chip-blue" x="478.2" y="440" width="33.8" height="22" rx="11.0"/>
+  <text class="chip-t-blue" x="495.09999999999997" y="455.0" text-anchor="middle">RPC</text>
+  <rect class="chip-gray" x="520.0" y="440" width="60.199999999999996" height="22" rx="11.0"/>
+  <text class="chip-t-gray" x="550.1" y="455.0" text-anchor="middle">pg_cron</text>
+  <text class="sub" x="388" y="482" text-anchor="start">Daily retention keeps it in the free tier</text>
+  <rect class="panel" x="680" y="16" width="264" height="480" rx="18"/>
+  <circle cx="706" cy="46" r="5" fill="#f38020"/>
+  <text class="title" x="720" y="51" text-anchor="start">Cloudflare Pages</text>
+  <text class="sub" x="700" y="72" text-anchor="start">Static site + Functions · free</text>
+  <rect class="card" x="698" y="88" width="228" height="78" rx="12"/>
+  <text class="h" x="714" y="112" text-anchor="start">Pages Functions</text>
+  <text class="sub" x="714" y="132" text-anchor="start">/api/* proxy — the keys stay here</text>
+  <text class="sub" x="714" y="150" text-anchor="start">Cron: budget and limit alerts</text>
+  <line x1="812.0" y1="198" x2="812.0" y2="170" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#ab)"/>
+  <text class="sub" x="822.0" y="189" text-anchor="start">fetch /api</text>
+  <rect class="card" x="698" y="204" width="228" height="170" rx="12"/>
+  <text class="h" x="714" y="228" text-anchor="start">React dashboard</text>
+  <text class="sub" x="714" y="246" text-anchor="start">Recharts · Tailwind · light and dark</text>
+  <rect class="chip-gray" x="714.0" y="258" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="744.6666666666666" y="272.5" text-anchor="middle">Overview</text>
+  <rect class="chip-gray" x="781.3333333333334" y="258" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="812.0" y="272.5" text-anchor="middle">Daily</text>
+  <rect class="chip-gray" x="848.6666666666667" y="258" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="879.3333333333334" y="272.5" text-anchor="middle">Sessions</text>
+  <rect class="chip-gray" x="714.0" y="285" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="744.6666666666666" y="299.5" text-anchor="middle">Projects</text>
+  <rect class="chip-gray" x="781.3333333333334" y="285" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="812.0" y="299.5" text-anchor="middle">Models</text>
+  <rect class="chip-gray" x="848.6666666666667" y="285" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="879.3333333333334" y="299.5" text-anchor="middle">Blocks</text>
+  <rect class="chip-gray" x="714.0" y="312" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="744.6666666666666" y="326.5" text-anchor="middle">Limits</text>
+  <rect class="chip-gray" x="781.3333333333334" y="312" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="812.0" y="326.5" text-anchor="middle">Insights</text>
+  <rect class="chip-gray" x="848.6666666666667" y="312" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="879.3333333333334" y="326.5" text-anchor="middle">Machines</text>
+  <rect class="chip-gray" x="714.0" y="339" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="744.6666666666666" y="353.5" text-anchor="middle">Deploy</text>
+  <rect class="chip-gray" x="781.3333333333334" y="339" width="61.333333333333336" height="21" rx="10.5"/>
+  <text class="chip-t-gray" x="812.0" y="353.5" text-anchor="middle">Settings</text>
+  <rect class="card" x="698" y="388" width="228" height="62" rx="12"/>
+  <text class="h" x="714" y="410" text-anchor="start">Alerts</text>
+  <text class="sub" x="762" y="410" text-anchor="start">budgets · limits · releases</text>
+  <rect class="chip-blue" x="714" y="420" width="67.6" height="20" rx="10.0"/>
+  <text class="chip-t-blue" x="747.8" y="434.0" text-anchor="middle">Telegram</text>
+  <rect class="chip-purple" x="787.6" y="420" width="61.4" height="20" rx="10.0"/>
+  <text class="chip-t-purple" x="818.3000000000001" y="434.0" text-anchor="middle">Discord</text>
+  <rect class="chip-green" x="855.0" y="420" width="49.0" height="20" rx="10.0"/>
+  <text class="chip-t-green" x="879.5" y="434.0" text-anchor="middle">Slack</text>
+  <rect class="chip-orange" x="698" y="462" width="108" height="22" rx="11.0"/>
+  <text class="chip-t-orange" x="752.0" y="477.0" text-anchor="middle">zero exposed keys</text>
+  <rect class="chip-gray" x="814" y="462" width="112" height="22" rx="11.0"/>
+  <text class="chip-t-gray" x="870.0" y="477.0" text-anchor="middle">passwordless login</text>
+  <path d="M290 300 C 324 300, 352 150, 382 150" stroke="#3fb950" stroke-width="1.6" marker-end="url(#ag)"/>
+  <text class="lbl" x="336.0" y="322" text-anchor="middle" fill="#3fb950">upsert</text>
+  <text class="lbl" x="336.0" y="335" text-anchor="middle" fill="#3fb950">HTTPS</text>
+  <path d="M382 118 C 352 118, 320 168, 294 168" stroke="#bc8cff" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ap)"/>
+  <text class="lbl" x="336.0" y="112" text-anchor="middle" fill="#bc8cff">MCP</text>
+  <text class="lbl" x="336.0" y="125" text-anchor="middle" fill="#bc8cff">12 tools</text>
+  <line x1="698" y1="127" x2="606" y2="127" stroke="#d29922" stroke-width="1.6" marker-start="url(#aa)" marker-end="url(#aa)"/>
+  <text class="lbl" x="652.0" y="118" text-anchor="middle" fill="#d29922">service key</text>
+  <text class="lbl" x="652.0" y="145" text-anchor="middle" fill="#d29922">server-side</text>
+  <rect class="bar" x="16" y="514" width="928" height="34" rx="10"/>
+  <text class="sub" x="480.0" y="535" text-anchor="middle">The agent reads and prices the logs itself  ·  secrets live only on the server  ·  one dashboard for every PC</text>
 </svg>
