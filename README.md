@@ -268,7 +268,9 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.4.0** — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
+Latest: **v0.4.1** — fixes the MCP server, which did not start in v0.4.0 (a SyntaxError in `mcp_server.py`), and session project names with ccusage 20. Upgrade with `pip install -U cc-telemetry`.
+
+v0.4.0 — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
 
 ## License
 

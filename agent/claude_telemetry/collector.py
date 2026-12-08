@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -121,12 +122,18 @@ def collect_session_usage() -> list[SessionUsage]:
     results: list[SessionUsage] = []
     for s in data.get("sessions", []):
         session_id = s["sessionId"]
+        # ccusage >= 20 reports the session UUID in sessionId; the project folder
+        # (the first part of projectPath) is what names the project.
+        path = s.get("projectPath")
+        if not path or path == "Unknown Project":  # ccusage < 20: the folder is the sessionId
+            path = session_id
+        project_dir = re.split(r"[\\/]", path)[0] or session_id
         results.append(SessionUsage(
             session_id=session_id,
-            project=_session_id_to_project(session_id),
+            project=_session_id_to_project(project_dir),
             project_path=s.get("projectPath"),
             models=s.get("modelsUsed", []),
-            is_subagent=_detect_subagent(session_id),
+            is_subagent=_detect_subagent(project_dir),
             input_tokens=s.get("inputTokens", 0),
             output_tokens=s.get("outputTokens", 0),
             cache_creation_tokens=s.get("cacheCreationTokens", 0),

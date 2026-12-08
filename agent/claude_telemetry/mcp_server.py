@@ -208,7 +208,7 @@ def get_rate_limits(machine_id: str | None = None) -> str:
     rows = result.data or []
 
     if not rows:
-        return "No rate limit data available. Run "cc-telemetry setup-statusline" so Claude Code reports your limits."
+        return 'No rate limit data available. Run "cc-telemetry setup-statusline" so Claude Code reports your limits.'
 
     # Group by machine, show latest per machine
     seen: dict[str, dict] = {}
