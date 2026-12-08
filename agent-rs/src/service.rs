@@ -92,6 +92,73 @@ pub fn windows_task_command(exe: &Path, interval: u64) -> String {
     format!("\"{}\" daemon --interval {interval}", exe.display())
 }
 
+/// The scheduled task, for `schtasks /Create /XML`. The logon trigger names
+/// the user, which lets a standard (non-admin) account create it; `/SC
+/// ONLOGON` asks for admin rights. Unlike the schtasks defaults, it keeps
+/// running on battery and has no 72-hour time limit.
+pub fn windows_task_xml(exe: &Path, interval: u64, user: Option<&str>) -> String {
+    let user = user
+        .map(|u| format!("<UserId>{}</UserId>", xml_escape(u)))
+        .unwrap_or_default();
+    let exe = xml_escape(&exe.to_string_lossy());
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Claude Code usage tracker (cc-telemetry daemon)</Description>
+  </RegistrationInfo>
+  <Triggers>
+    <LogonTrigger>
+      <Enabled>true</Enabled>
+      {user}
+    </LogonTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author">
+      {user}
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <Enabled>true</Enabled>
+  </Settings>
+  <Actions Context="Author">
+    <Exec>
+      <Command>"{exe}"</Command>
+      <Arguments>daemon --interval {interval}</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"#
+    )
+}
+
+/// `DOMAIN\user` of the current account, for the task's logon trigger.
+fn windows_user() -> Option<String> {
+    let name = std::env::var("USERNAME").ok().filter(|s| !s.is_empty())?;
+    Some(
+        match std::env::var("USERDOMAIN").ok().filter(|s| !s.is_empty()) {
+            Some(d) => format!("{d}\\{name}"),
+            None => name,
+        },
+    )
+}
+
+/// UTF-16 LE with a byte-order mark, the encoding the XML declares.
+fn utf16_bom(s: &str) -> Vec<u8> {
+    let mut b = vec![0xff, 0xfe];
+    for u in s.encode_utf16() {
+        b.extend_from_slice(&u.to_le_bytes());
+    }
+    b
+}
+
 fn xml_escape(s: &str) -> String {
     s.replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -284,16 +351,35 @@ pub fn install(interval: u64, restart: bool) -> Result<Vec<String>, String> {
     let mut out = Vec::new();
     if cfg!(windows) {
         let existed = is_installed();
-        let tr = windows_task_command(&exe, interval);
+        let xml = windows_task_xml(&exe, interval, windows_user().as_deref());
+        let dir = config::config_dir();
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let file = dir.join(format!("task.{}.xml", std::process::id()));
+        std::fs::write(&file, utf16_bom(&xml)).map_err(|e| format!("{}: {e}", file.display()))?;
         let o = run_capture(
             "schtasks",
             &[
-                "/Create", "/TN", TASK_NAME, "/TR", &tr, "/SC", "ONLOGON", "/RL", "LIMITED", "/F",
+                "/Create",
+                "/TN",
+                TASK_NAME,
+                "/XML",
+                &file.to_string_lossy(),
+                "/F",
             ],
-        )
-        .ok_or("could not run schtasks")?;
+        );
+        let _ = std::fs::remove_file(&file);
+        let o = o.ok_or("could not run schtasks")?;
         if !o.status.success() {
-            return Err(decode_console(&o.stderr).trim().to_string());
+            let msg = decode_console(&o.stderr).trim().to_string();
+            return Err(if existed {
+                format!(
+                    "{msg} (the {TASK_NAME} task was probably created from an administrator \
+                     prompt: run this once from one, or delete the task there with \
+                     schtasks /Delete /TN {TASK_NAME} /F)"
+                )
+            } else {
+                msg
+            });
         }
         out.push(format!("Windows Task Scheduler task created: {TASK_NAME}"));
         out.push("The daemon will start automatically on login.".into());
@@ -474,6 +560,22 @@ mod tests {
             windows_task_command(exe, 15),
             r#""C:\Users\TestUser\AppData\Local\cc-telemetry\cc-telemetryw.exe" daemon --interval 15"#
         );
+    }
+
+    #[test]
+    fn task_xml_round_trip() {
+        let exe = Path::new(r"C:\Users\TestUser\.claude-telemetry\bin\cc-telemetryw.exe");
+        let xml = windows_task_xml(exe, 15, Some(r"PC&CO\TestUser"));
+        assert_eq!(parse_task_xml(&xml).unwrap(), windows_task_command(exe, 15));
+        assert_eq!(
+            xml.matches(r"<UserId>PC&amp;CO\TestUser</UserId>").count(),
+            2
+        );
+        assert!(xml.contains("<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"));
+        assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
+        assert!(!windows_task_xml(exe, 15, None).contains("UserId"));
+        let b = utf16_bom("<a>");
+        assert_eq!(b, [0xff, 0xfe, b'<', 0, b'a', 0, b'>', 0]);
     }
 
     #[test]

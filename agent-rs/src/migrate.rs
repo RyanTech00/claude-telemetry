@@ -330,16 +330,18 @@ pub fn migrate_service(rep: &mut Report, dry_run: bool, restart: bool) {
     if !r.stale(&target) {
         return;
     }
+    if !dry_run {
+        if let Err(e) = crate::service::install(interval, restart) {
+            // Not listed as moved: the old service is still the one that runs.
+            rep.errors.push(format!("service: {e}"));
+            return;
+        }
+    }
     rep.changes.push(Change {
         what: "Service",
         from: r.command.clone(),
         to: target,
     });
-    if !dry_run {
-        if let Err(e) = crate::service::install(interval, restart) {
-            rep.errors.push(format!("service: {e}"));
-        }
-    }
 }
 
 /// `~/.claude-telemetry/migrate.json`: the Python agent's old commands, so
@@ -468,7 +470,7 @@ pub fn cmd_migrate(args: &[String]) -> i32 {
         }
         return remove_python_deps(&paths, dry_run, quiet) | i32::from(!rep.errors.is_empty());
     }
-    if !rep.changes.is_empty() && !dry_run && !quiet {
+    if !rep.changes.is_empty() && rep.errors.is_empty() && !dry_run && !quiet {
         println!(
             "The old agent's Python packages can go too: cc-telemetry migrate --remove-python-deps"
         );
