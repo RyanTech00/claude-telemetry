@@ -16,6 +16,7 @@
 //! Turn it off with `"features": {"remote_update": false}` in the agent config.
 
 mod install;
+pub mod signing;
 #[cfg(test)]
 mod tests;
 

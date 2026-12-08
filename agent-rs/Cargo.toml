@@ -47,6 +47,8 @@ rayon = "1"
 memchr = "2"
 ureq = { version = "2", default-features = false, features = ["tls", "gzip"] }
 sha2 = "0.10"
+# Already used by rustls; here it checks the signature on release downloads.
+ring = "0.17"
 getrandom = "0.2"
 
 [target.'cfg(windows)'.dependencies]

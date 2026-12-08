@@ -12,4 +12,7 @@ repository. You'll get an answer there.
 - The service key stays on the server (Cloudflare Pages Functions) and on your
   own machines (`~/.claude-telemetry/config.json`, readable only by you). Treat
   it like a database password.
+- Agent updates from GitHub are installed only if the release's `SHA256SUMS`
+  is signed with the project's release key (Ed25519, checked by the agent).
+  pip installs come from PyPI through trusted publishing.
 - `CRON_SECRET` is only needed for an external scheduler; without it that route is off.

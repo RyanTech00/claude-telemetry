@@ -291,4 +291,4 @@ MIT — see [LICENSE](LICENSE)
 
 ## Author
 
-Ryan Barbosa — ryan@ryanbarbosa.com
+Ryan Barbosa — [@RyanTech00](https://github.com/RyanTech00)

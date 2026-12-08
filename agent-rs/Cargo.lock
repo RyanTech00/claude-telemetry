@@ -62,6 +62,7 @@ dependencies = [
  "getrandom",
  "memchr",
  "rayon",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

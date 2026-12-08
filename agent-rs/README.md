@@ -129,5 +129,11 @@ publishes the wheels to PyPI. PyPI uses trusted publishing, so the PyPI project 
 `release-agent.yml` with environment `pypi` as a trusted publisher. Running the workflow
 by hand (Actions, "Release agent", Run workflow) is a dry run: it publishes
 nothing and keeps the assets and wheels as artifacts. The old
-`publish-pypi.yml` (pure-Python agent) no longer runs on releases; it is
-manual-only and accepts only 0.4.x versions.
+`publish-pypi.yml` (pure-Python agent) was removed in 0.5.1.
+
+Releases are signed: the `sign` job signs `SHA256SUMS` with the Ed25519 key
+stored as `RELEASE_SIGNING_KEY` in the `release-signing` environment (v* tags
+only) and uploads `SHA256SUMS.sig`. The agent carries the public keys in
+`data/release-keys.txt` and installs a release from GitHub only if the
+signature checks out. `node agent-rs/release/release-key.mjs` creates the key,
+the environment and the secret (once; `--rotate` adds a second key).

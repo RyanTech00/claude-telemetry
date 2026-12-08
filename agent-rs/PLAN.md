@@ -148,10 +148,12 @@ worker). The agent only has to keep writing the same tables.
   `cc-telemetry migrate --remove-python-deps` removes the ones no other
   package needs.
 - Updates: `cc-telemetry update` and the dashboard request use pip for a wheel
-  install and the release assets (checked against `SHA256SUMS`) otherwise.
+  install and the release assets otherwise: `SHA256SUMS` must be signed with
+  the release key (`data/release-keys.txt`, `release/`), and the files must
+  match it.
 - Before the first tag: add `release-agent.yml` (environment `pypi`) as a
-  trusted publisher of `cc-telemetry` on PyPI. `publish-pypi.yml` (the pure
-  Python package) is manual only and refuses versions from 0.5.0 on.
+  trusted publisher of `cc-telemetry` on PyPI. The old `publish-pypi.yml`
+  (pure-Python package) was removed in 0.5.1.
 
 ## 5. Compatibility rules
 

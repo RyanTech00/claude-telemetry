@@ -209,6 +209,32 @@ jobs:
           path: assets/*
           if-no-files-found: error
 
+  # Signs SHA256SUMS, so agents only install releases made here. The key is
+  # a secret of the release-signing environment, which runs for v* tags only.
+  sign:
+    name: Sign SHA256SUMS
+    needs: [meta, assets]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment: release-signing
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-assets
+          path: assets
+      - name: Sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: node agent-rs/release/sign-sums.mjs assets/SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-signature
+          path: assets/SHA256SUMS.sig
+          if-no-files-found: error
+
   install-test:
     name: Install script (${{ matrix.os }})
     needs: [meta, assets]
@@ -323,7 +349,7 @@ jobs:
 
   release:
     name: GitHub release
-    needs: [meta, test, assets, install-test, wheel-test]
+    needs: [meta, test, assets, sign, install-test, wheel-test]
     if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
@@ -332,6 +358,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release-assets
+          path: assets
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-signature
           path: assets
       - name: Create the release (or add the assets to an existing one)
         env:
