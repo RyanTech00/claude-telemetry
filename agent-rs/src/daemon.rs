@@ -269,8 +269,8 @@ mod stop {
     pub fn install() {
         // SAFETY: on_signal only touches atomics.
         unsafe {
-            signal(2, on_signal as usize); // SIGINT
-            signal(15, on_signal as usize); // SIGTERM
+            signal(2, on_signal as extern "C" fn(i32) as usize); // SIGINT
+            signal(15, on_signal as extern "C" fn(i32) as usize); // SIGTERM
         }
     }
 }

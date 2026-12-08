@@ -793,8 +793,8 @@ pub fn cleanup_old_binaries(dir: &Path) -> bool {
 
 #[cfg(test)]
 pub(crate) mod test_api {
-    pub(crate) use super::{
-        detect_pip, new_path, old_path, parse_version_output, python_candidates, release_url,
-        swap_all,
-    };
+    pub(crate) use super::{detect_pip, parse_version_output, python_candidates, release_url};
+    // Only the Windows test swaps a running program.
+    #[cfg(windows)]
+    pub(crate) use super::{new_path, old_path, swap_all};
 }
