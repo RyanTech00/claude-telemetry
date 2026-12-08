@@ -1,0 +1,768 @@
+[
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {},
+  "isError": false,
+  "text": "Daily usage — last 7 days (total: $215.52, 19,871,500 tokens)\n\nDate               Cost         Tokens       Opus     Sonnet      Haiku\n----------------------------------------------------------------------\n2026-11-25   $    10.10       900,000 $     9.00 $     1.00 $     0.10\n2026-11-26   $    12.20     1,100,000 $    12.20 $     0.00 $     0.00\n2026-11-27   $     9.95       870,000 $     9.95 $     0.00 $     0.00\n2026-11-28   $    11.30     1,000,000 $    11.30 $     0.00 $     0.00\n2026-11-30   $    95.75     9,000,000 $    95.75 $     0.00 $     0.00\n2026-12-01   $    13.00     1,200,000 $    12.00 $     0.50 $     0.50\n2026-12-02   $     8.40       800,000 $     8.40 $     0.00 $     0.00\n2026-12-04   $    14.88     1,300,000 $    14.88 $     0.00 $     0.00\n2026-12-05   $     0.01         1,500 $     0.00 $     0.00 $     0.01\n2026-12-07   $    21.33     2,000,000 $    21.33 $     0.00 $     0.00\n2026-12-08   $    18.60     1,700,000 $    18.60 $     0.00 $     0.00"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": 3,
+   "machine_id": "m1"
+  },
+  "isError": false,
+  "text": "Daily usage — last 3 days (total: $1,234.57, 1,234,567,890 tokens)\n\nDate               Cost         Tokens       Opus     Sonnet      Haiku\n----------------------------------------------------------------------\n2026-12-07   $ 1,234.57 1,234,567,890 $ 1,200.00 $    34.00 $     0.57"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": "3",
+   "machine_id": "m1"
+  },
+  "isError": false,
+  "text": "Daily usage — last 3 days (total: $1,234.57, 1,234,567,890 tokens)\n\nDate               Cost         Tokens       Opus     Sonnet      Haiku\n----------------------------------------------------------------------\n2026-12-07   $ 1,234.57 1,234,567,890 $ 1,200.00 $    34.00 $     0.57"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": 3.0,
+   "machine_id": "m1",
+   "extra": 1
+  },
+  "isError": false,
+  "text": "Daily usage — last 3 days (total: $1,234.57, 1,234,567,890 tokens)\n\nDate               Cost         Tokens       Opus     Sonnet      Haiku\n----------------------------------------------------------------------\n2026-12-07   $ 1,234.57 1,234,567,890 $ 1,200.00 $    34.00 $     0.57"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": 3,
+   "machine_id": ""
+  },
+  "isError": false,
+  "text": "Daily usage — last 3 days (total: $215.52, 19,871,500 tokens)\n\nDate               Cost         Tokens       Opus     Sonnet      Haiku\n----------------------------------------------------------------------\n2026-11-25   $    10.10       900,000 $     9.00 $     1.00 $     0.10\n2026-11-26   $    12.20     1,100,000 $    12.20 $     0.00 $     0.00\n2026-11-27   $     9.95       870,000 $     9.95 $     0.00 $     0.00\n2026-11-28   $    11.30     1,000,000 $    11.30 $     0.00 $     0.00\n2026-11-30   $    95.75     9,000,000 $    95.75 $     0.00 $     0.00\n2026-12-01   $    13.00     1,200,000 $    12.00 $     0.50 $     0.50\n2026-12-02   $     8.40       800,000 $     8.40 $     0.00 $     0.00\n2026-12-04   $    14.88     1,300,000 $    14.88 $     0.00 $     0.00\n2026-12-05   $     0.01         1,500 $     0.00 $     0.00 $     0.01\n2026-12-07   $    21.33     2,000,000 $    21.33 $     0.00 $     0.00\n2026-12-08   $    18.60     1,700,000 $    18.60 $     0.00 $     0.00"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": 2.5
+  },
+  "isError": true,
+  "text": "Error executing tool get_daily_usage: 1 validation error for get_daily_usageArguments\ndays\n  Input should be a valid integer, got a number with a fractional part [type=int_from_float, input_value=2.5, input_type=float]"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": "abc"
+  },
+  "isError": true,
+  "text": "Error executing tool get_daily_usage: 1 validation error for get_daily_usageArguments\ndays\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='abc', input_type=str]"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": " 7 "
+  },
+  "isError": false,
+  "text": "Daily usage — last 7 days (total: $215.52, 19,871,500 tokens)\n\nDate               Cost         Tokens       Opus     Sonnet      Haiku\n----------------------------------------------------------------------\n2026-11-25   $    10.10       900,000 $     9.00 $     1.00 $     0.10\n2026-11-26   $    12.20     1,100,000 $    12.20 $     0.00 $     0.00\n2026-11-27   $     9.95       870,000 $     9.95 $     0.00 $     0.00\n2026-11-28   $    11.30     1,000,000 $    11.30 $     0.00 $     0.00\n2026-11-30   $    95.75     9,000,000 $    95.75 $     0.00 $     0.00\n2026-12-01   $    13.00     1,200,000 $    12.00 $     0.50 $     0.50\n2026-12-02   $     8.40       800,000 $     8.40 $     0.00 $     0.00\n2026-12-04   $    14.88     1,300,000 $    14.88 $     0.00 $     0.00\n2026-12-05   $     0.01         1,500 $     0.00 $     0.00 $     0.01\n2026-12-07   $    21.33     2,000,000 $    21.33 $     0.00 $     0.00\n2026-12-08   $    18.60     1,700,000 $    18.60 $     0.00 $     0.00"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": "null"
+  },
+  "isError": true,
+  "text": "Error executing tool get_daily_usage: 1 validation error for get_daily_usageArguments\ndays\n  Input should be a valid integer [type=int_type, input_value=None, input_type=NoneType]"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": "[1]"
+  },
+  "isError": true,
+  "text": "Error executing tool get_daily_usage: 1 validation error for get_daily_usageArguments\ndays\n  Input should be a valid integer [type=int_type, input_value=[1], input_type=list]"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": null
+  },
+  "isError": true,
+  "text": "Error executing tool get_daily_usage: 1 validation error for get_daily_usageArguments\ndays\n  Input should be a valid integer [type=int_type, input_value=None, input_type=NoneType]"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "machine_id": 5
+  },
+  "isError": true,
+  "text": "Error executing tool get_daily_usage: 1 validation error for get_daily_usageArguments\nmachine_id\n  Input should be a valid string [type=string_type, input_value=5, input_type=int]"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": true
+  },
+  "isError": false,
+  "text": "Daily usage — last 1 days (total: $49.94, 3,400,000 tokens)\n\nDate               Cost         Tokens       Opus     Sonnet      Haiku\n----------------------------------------------------------------------\n2026-12-07   $    44.44     3,000,000 $     0.00 $     0.00 $     0.00\n2026-12-08   $     5.50       400,000 $     0.00 $     0.00 $     0.00"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": 10000000000
+  },
+  "isError": true,
+  "text": "Error executing tool get_daily_usage: Python int too large to convert to C int"
+ },
+ {
+  "data": "main",
+  "tool": "get_daily_usage",
+  "arguments": {
+   "days": 2.5,
+   "machine_id": [
+    "x"
+   ]
+  },
+  "isError": true,
+  "text": "Error executing tool get_daily_usage: 2 validation errors for get_daily_usageArguments\ndays\n  Input should be a valid integer, got a number with a fractional part [type=int_from_float, input_value=2.5, input_type=float]\nmachine_id\n  Input should be a valid string [type=string_type, input_value=['x'], input_type=list]"
+ },
+ {
+  "data": "main",
+  "tool": "get_weekly_usage",
+  "arguments": {},
+  "isError": false,
+  "text": "Weekly usage summary\n\nWeek Start         Cost         Tokens    Avg/Day  Projected  Days\n-----------------------------------------------------------------\n2026-12-07   $    39.93     3,700,000 $    19.96 $   139.75     2\n2026-11-30   $   132.04    12,301,500 $    26.41 $   184.86     5\n2026-11-23   $    43.55     3,870,000 $    10.89 $    76.21     4\n2026-11-16   $     1.00            10 $     1.00 $     7.00     1"
+ },
+ {
+  "data": "main",
+  "tool": "get_weekly_usage",
+  "arguments": {
+   "weeks": 2
+  },
+  "isError": false,
+  "text": "Weekly usage summary\n\nWeek Start         Cost         Tokens    Avg/Day  Projected  Days\n-----------------------------------------------------------------\n2026-12-07   $    39.93     3,700,000 $    19.96 $   139.75     2\n2026-11-30   $   132.04    12,301,500 $    26.41 $   184.86     5"
+ },
+ {
+  "data": "main",
+  "tool": "get_weekly_usage",
+  "arguments": {
+   "weeks": -1
+  },
+  "isError": false,
+  "text": "Weekly usage summary\n\nWeek Start         Cost         Tokens    Avg/Day  Projected  Days\n-----------------------------------------------------------------\n2026-12-07   $    39.93     3,700,000 $    19.96 $   139.75     2\n2026-11-30   $   132.04    12,301,500 $    26.41 $   184.86     5\n2026-11-23   $    43.55     3,870,000 $    10.89 $    76.21     4\n2026-11-16   $     1.00            10 $     1.00 $     7.00     1"
+ },
+ {
+  "data": "main",
+  "tool": "get_weekly_usage",
+  "arguments": {
+   "weeks": 0
+  },
+  "isError": false,
+  "text": "No weekly usage data available."
+ },
+ {
+  "data": "main",
+  "tool": "get_active_blocks",
+  "arguments": {},
+  "isError": false,
+  "text": "2 active block(s)\n\nMachine: TestUser-PC\n  Started: 2026-12-08T09:00:00+00:00\n  Duration: 125 min | Cost: $18.60 | Tokens: 1,700,000\n  Models: claude-opus-5, claude-haiku-5-5\nMachine: unknown\n  Started: 2026-12-08T08:00:00+00:00\n  Duration: None min | Cost: $0.00 | Tokens: 12\n  Models: —"
+ },
+ {
+  "data": "main",
+  "tool": "get_rate_limits",
+  "arguments": {},
+  "isError": false,
+  "text": "Rate limit status\n\nTestUser-PC: 5h=42.2%, weekly=61.0%\nTestUser-Laptop: 5h=12.0%, weekly=92.5% ⚠\nm3-gggg-: 5h=—, weekly=—\nm4-jjjj-: 5h=0.0%, weekly=—"
+ },
+ {
+  "data": "main",
+  "tool": "get_rate_limits",
+  "arguments": {
+   "machine_id": "m2-dddd-eeee-ffff"
+  },
+  "isError": false,
+  "text": "Rate limit status\n\nTestUser-Laptop: 5h=12.0%, weekly=92.5% ⚠"
+ },
+ {
+  "data": "main",
+  "tool": "get_machines",
+  "arguments": {},
+  "isError": false,
+  "text": "3 machine(s)\n\nName                       Cost         Tokens  Days Last Sync           Top Project\n----------------------------------------------------------------------------------------\nTestUser-PC          $   190.75    17,000,000    11 2026-12-08 10:11:12 my-project\nTestUser-Laptop      $    20.50     1,500,000     3 2026-12-07          other-project\n?                    $     0.00             0     0 —                   —"
+ },
+ {
+  "data": "main",
+  "tool": "get_projects",
+  "arguments": {},
+  "isError": false,
+  "text": "Top 4 projects — last 30 days (total: $215.75)\n\n#   Project                              Cost         Tokens Model           Machines\n-------------------------------------------------------------------------------------\n1   my-project                     $   160.50    15,000,000 claude-opus-5          2\n2   other-project                  $    52.25     4,000,000 claude-sonnet-5        1\n3   a-very-long-project-name-that-exceeds-thirty $     3.00       250,000 —                      1\n4   tiny                           $     0.00            12 claude-haiku-5-5        1"
+ },
+ {
+  "data": "main",
+  "tool": "get_projects",
+  "arguments": {
+   "limit": 2
+  },
+  "isError": false,
+  "text": "Top 2 projects — last 30 days (total: $212.75)\n\n#   Project                              Cost         Tokens Model           Machines\n-------------------------------------------------------------------------------------\n1   my-project                     $   160.50    15,000,000 claude-opus-5          2\n2   other-project                  $    52.25     4,000,000 claude-sonnet-5        1"
+ },
+ {
+  "data": "main",
+  "tool": "get_projects",
+  "arguments": {
+   "limit": -1
+  },
+  "isError": false,
+  "text": "Top 3 projects — last 30 days (total: $215.75)\n\n#   Project                              Cost         Tokens Model           Machines\n-------------------------------------------------------------------------------------\n1   my-project                     $   160.50    15,000,000 claude-opus-5          2\n2   other-project                  $    52.25     4,000,000 claude-sonnet-5        1\n3   a-very-long-project-name-that-exceeds-thirty $     3.00       250,000 —                      1"
+ },
+ {
+  "data": "main",
+  "tool": "get_projects",
+  "arguments": {
+   "days": 7,
+   "limit": 0
+  },
+  "isError": false,
+  "text": "No project data found for the last 7 days."
+ },
+ {
+  "data": "main",
+  "tool": "get_plan_savings",
+  "arguments": {},
+  "isError": false,
+  "text": "Plan savings analysis\n\nPlan:              Max 5x ($100/mo)\nAPI equivalent:    $215.52/mo (based on last 30 days)\nSavings:           $115.52/mo (116% ROI)\n\nYour plan saves you $115.52 per month vs API pricing."
+ },
+ {
+  "data": "main",
+  "tool": "get_plan_savings",
+  "arguments": {
+   "days": 7
+  },
+  "isError": false,
+  "text": "Plan savings analysis\n\nPlan:              Max 5x ($100/mo)\nAPI equivalent:    $923.66/mo (based on last 7 days)\nSavings:           $823.66/mo (824% ROI)\n\nYour plan saves you $823.66 per month vs API pricing."
+ },
+ {
+  "data": "main",
+  "tool": "get_plan_savings",
+  "arguments": {
+   "days": 0
+  },
+  "isError": true,
+  "text": "Error executing tool get_plan_savings: division by zero"
+ },
+ {
+  "data": "main",
+  "tool": "compare_periods",
+  "arguments": {},
+  "isError": false,
+  "text": "Period comparison: Last week vs This week\n\n                          Last week      This week     Change\n--------------------------------------------------------------\nCost                 $        49.63 $        49.94      +0.6%\nTokens                    4,100,000      3,400,000     -17.1%\n\nTop movers:\n  new-project                    $    0.00 -> $   19.94 (+$19.94)\n  my-project                     $   40.00 -> $   30.00 ($-10.00)\n  other-project                  $    9.63 -> $    0.00 ($-9.63)\n  gone-project                   $    2.50 -> $    0.00 ($-2.50)"
+ },
+ {
+  "data": "main",
+  "tool": "compare_periods",
+  "arguments": {
+   "period_a": "this_week",
+   "period_b": "last_week"
+  },
+  "isError": false,
+  "text": "Period comparison: This week vs Last week\n\n                          This week      Last week     Change\n--------------------------------------------------------------\nCost                 $        49.94 $        49.63      -0.6%\nTokens                    3,400,000      4,100,000     +20.6%\n\nTop movers:\n  new-project                    $   19.94 -> $    0.00 ($-19.94)\n  my-project                     $   30.00 -> $   40.00 (+$10.00)\n  other-project                  $    0.00 -> $    9.63 (+$9.63)\n  gone-project                   $    0.00 -> $    2.50 (+$2.50)"
+ },
+ {
+  "data": "main",
+  "tool": "compare_periods",
+  "arguments": {
+   "period_a": "last_month",
+   "period_b": "this_month"
+  },
+  "isError": false,
+  "text": "Period comparison: Last month vs This month\n\n                         Last month     This month     Change\n--------------------------------------------------------------\nCost                 $       215.52 $       215.52      +0.0%\nTokens                   19,871,500     19,871,500      +0.0%\n\nTop movers:\n  a-very-long-project-name-that-exceeds-thirty $    3.00 -> $    3.00 (+$0.00)\n  my-project                     $  160.50 -> $  160.50 (+$0.00)\n  other-project                  $   52.25 -> $   52.25 (+$0.00)\n  tiny                           $    0.00 -> $    0.00 (+$0.00)"
+ },
+ {
+  "data": "main",
+  "tool": "compare_periods",
+  "arguments": {
+   "period_a": "today",
+   "period_b": "yesterday"
+  },
+  "isError": false,
+  "text": "Period comparison: Today vs Yesterday\n\n                              Today      Yesterday     Change\n--------------------------------------------------------------\nCost                 $       215.52 $       215.52      +0.0%\nTokens                   19,871,500     19,871,500      +0.0%\n\nTop movers:\n  a-very-long-project-name-that-exceeds-thirty $    3.00 -> $    3.00 (+$0.00)\n  my-project                     $  160.50 -> $  160.50 (+$0.00)\n  other-project                  $   52.25 -> $   52.25 (+$0.00)\n  tiny                           $    0.00 -> $    0.00 (+$0.00)"
+ },
+ {
+  "data": "main",
+  "tool": "compare_periods",
+  "arguments": {
+   "period_a": "bogus"
+  },
+  "isError": true,
+  "text": "Error executing tool compare_periods: Unknown period 'bogus'. Use: today, yesterday, this_week, last_week, this_month, last_month"
+ },
+ {
+  "data": "main",
+  "tool": "compare_periods",
+  "arguments": {
+   "period_b": "nope"
+  },
+  "isError": true,
+  "text": "Error executing tool compare_periods: Unknown period 'nope'. Use: today, yesterday, this_week, last_week, this_month, last_month"
+ },
+ {
+  "data": "main",
+  "tool": "compare_periods",
+  "arguments": {
+   "period_a": 3
+  },
+  "isError": true,
+  "text": "Error executing tool compare_periods: 1 validation error for compare_periodsArguments\nperiod_a\n  Input should be a valid string [type=string_type, input_value=3, input_type=int]"
+ },
+ {
+  "data": "main",
+  "tool": "get_trends",
+  "arguments": {},
+  "isError": false,
+  "text": "Usage trend — last 30 days\n\nDirection:       STABLE (-0.2817 $/day)\nAvg daily cost:  $19.59\nStd deviation:   $25.85\nFirst half avg:  $27.86/day\nSecond half avg: $12.70/day (-54.4%)\n\n7-day projection: $119.40 total ($17.06/day avg)"
+ },
+ {
+  "data": "main",
+  "tool": "get_trends",
+  "arguments": {
+   "days": 7
+  },
+  "isError": false,
+  "text": "Usage trend — last 7 days\n\nDirection:       STABLE (-0.2817 $/day)\nAvg daily cost:  $19.59\nStd deviation:   $25.85\nFirst half avg:  $27.86/day\nSecond half avg: $12.70/day (-54.4%)\n\n7-day projection: $119.40 total ($17.06/day avg)"
+ },
+ {
+  "data": "main",
+  "tool": "detect_anomalies",
+  "arguments": {},
+  "isError": false,
+  "text": "Anomalies detected — last 14 days (avg: $19.59/day, threshold: 2.0x StdDev)\n\nDate               Cost     vs Avg  Z-score\n--------------------------------------------\n2026-11-30   $    95.75 +$   76.16     +2.9"
+ },
+ {
+  "data": "main",
+  "tool": "detect_anomalies",
+  "arguments": {
+   "threshold_std": 1
+  },
+  "isError": false,
+  "text": "Anomalies detected — last 14 days (avg: $19.59/day, threshold: 1.0x StdDev)\n\nDate               Cost     vs Avg  Z-score\n--------------------------------------------\n2026-11-30   $    95.75 +$   76.16     +2.9"
+ },
+ {
+  "data": "main",
+  "tool": "detect_anomalies",
+  "arguments": {
+   "threshold_std": "0.5"
+  },
+  "isError": false,
+  "text": "Anomalies detected — last 14 days (avg: $19.59/day, threshold: 0.5x StdDev)\n\nDate               Cost     vs Avg  Z-score\n--------------------------------------------\n2026-11-30   $    95.75 +$   76.16     +2.9\n2026-12-05   $     0.01 $  -19.58     -0.8"
+ },
+ {
+  "data": "main",
+  "tool": "detect_anomalies",
+  "arguments": {
+   "threshold_std": "x"
+  },
+  "isError": true,
+  "text": "Error executing tool detect_anomalies: 1 validation error for detect_anomaliesArguments\nthreshold_std\n  Input should be a valid number, unable to parse string as a number [type=float_parsing, input_value='x', input_type=str]"
+ },
+ {
+  "data": "main",
+  "tool": "detect_anomalies",
+  "arguments": {
+   "threshold_std": 2.75,
+   "days": 30
+  },
+  "isError": false,
+  "text": "Anomalies detected — last 30 days (avg: $19.59/day, threshold: 2.75x StdDev)\n\nDate               Cost     vs Avg  Z-score\n--------------------------------------------\n2026-11-30   $    95.75 +$   76.16     +2.9"
+ },
+ {
+  "data": "main",
+  "tool": "compare_projects",
+  "arguments": {},
+  "isError": true,
+  "text": "Error executing tool compare_projects: 2 validation errors for compare_projectsArguments\nproject_a\n  Field required [type=missing, input_value={}, input_type=dict]\nproject_b\n  Field required [type=missing, input_value={}, input_type=dict]"
+ },
+ {
+  "data": "main",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "my-project"
+  },
+  "isError": true,
+  "text": "Error executing tool compare_projects: 1 validation error for compare_projectsArguments\nproject_b\n  Field required [type=missing, input_value={'project_a': 'my-project'}, input_type=dict]"
+ },
+ {
+  "data": "main",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "my-project",
+   "project_b": "other-project"
+  },
+  "isError": false,
+  "text": "Project comparison — last 30 days\n\n                          my-project        other-project       Diff\n--------------------------------------------------------------------\nCost            $             160.50 $              52.25     -67.4%\nTokens                    15,000,000            4,000,000     -73.3%\nPrimary model          claude-opus-5      claude-sonnet-5\nMachines                           2                    1\n\nother-project is cheaper by $108.25"
+ },
+ {
+  "data": "main",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "other-project",
+   "project_b": "my-project",
+   "days": 7
+  },
+  "isError": false,
+  "text": "Project comparison — last 7 days\n\n                       other-project           my-project       Diff\n--------------------------------------------------------------------\nCost            $              52.25 $             160.50    +207.2%\nTokens                     4,000,000           15,000,000    +275.0%\nPrimary model        claude-sonnet-5        claude-opus-5\nMachines                           1                    2\n\nother-project is cheaper by $108.25"
+ },
+ {
+  "data": "main",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "x",
+   "project_b": "other-project"
+  },
+  "isError": false,
+  "text": "Project 'x' not found. 'other-project' cost: $52.25"
+ },
+ {
+  "data": "main",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "my-project",
+   "project_b": "y"
+  },
+  "isError": false,
+  "text": "Project 'y' not found. 'my-project' cost: $160.50"
+ },
+ {
+  "data": "main",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "x",
+   "project_b": "y"
+  },
+  "isError": false,
+  "text": "Neither 'x' nor 'y' found in the last 30 days."
+ },
+ {
+  "data": "main",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "tiny",
+   "project_b": "a-very-long-project-name-that-exceeds-thirty"
+  },
+  "isError": false,
+  "text": "Project comparison — last 30 days\n\n                                tiny a-very-long-project-name-that-exceeds-thirty       Diff\n--------------------------------------------------------------------\nCost            $               0.00 $               3.00  +74900.0%\nTokens                            12              250,000 +2083233.3%\nPrimary model       claude-haiku-5-5                    —\nMachines                           1                    1\n\ntiny is cheaper by $3.00"
+ },
+ {
+  "data": "main",
+  "tool": "get_cost_forecast",
+  "arguments": {},
+  "isError": false,
+  "text": "Cost forecast — next 7 days (based on last 11 days)\n\nPredicted total:  $119.40\nDaily average:    $17.06/day\nConfidence range: $0.00 — $300.39\nTrend:            -0.2817 $/day\n\nRecent average:   $19.59/day (last 11 days)\n\nDay   Date          Predicted\n------------------------------\n1     2026-12-09   $    17.90\n2     2026-12-10   $    17.62\n3     2026-12-11   $    17.34\n4     2026-12-12   $    17.06\n5     2026-12-13   $    16.78\n6     2026-12-14   $    16.49\n7     2026-12-15   $    16.21"
+ },
+ {
+  "data": "main",
+  "tool": "get_cost_forecast",
+  "arguments": {
+   "days_ahead": 0
+  },
+  "isError": false,
+  "text": "Cost forecast — next 0 days (based on last 11 days)\n\nPredicted total:  $0.00\nDaily average:    $0.00/day\nConfidence range: $0.00 — $0.00\nTrend:            -0.2817 $/day\n\nRecent average:   $19.59/day (last 11 days)\n\nDay   Date          Predicted\n------------------------------"
+ },
+ {
+  "data": "main",
+  "tool": "get_cost_forecast",
+  "arguments": {
+   "days_ahead": 3
+  },
+  "isError": false,
+  "text": "Cost forecast — next 3 days (based on last 11 days)\n\nPredicted total:  $52.86\nDaily average:    $17.62/day\nConfidence range: $0.00 — $130.43\nTrend:            -0.2817 $/day\n\nRecent average:   $19.59/day (last 11 days)\n\nDay   Date          Predicted\n------------------------------\n1     2026-12-09   $    17.90\n2     2026-12-10   $    17.62\n3     2026-12-11   $    17.34"
+ },
+ {
+  "data": "main",
+  "tool": "get_cost_forecast",
+  "arguments": {
+   "days_ahead": -2
+  },
+  "isError": false,
+  "text": "Cost forecast — next -2 days (based on last 11 days)\n\nPredicted total:  $0.00\nDaily average:    $0.00/day\nConfidence range: $0.00 — $0.00\nTrend:            -0.2817 $/day\n\nRecent average:   $19.59/day (last 11 days)\n\nDay   Date          Predicted\n------------------------------"
+ },
+ {
+  "data": "main",
+  "tool": "nope",
+  "arguments": {},
+  "isError": true,
+  "text": "Unknown tool: nope"
+ },
+ {
+  "data": "empty",
+  "tool": "get_daily_usage",
+  "arguments": {},
+  "isError": false,
+  "text": "No usage data found for the last 7 days."
+ },
+ {
+  "data": "empty",
+  "tool": "get_weekly_usage",
+  "arguments": {},
+  "isError": false,
+  "text": "No weekly usage data available."
+ },
+ {
+  "data": "empty",
+  "tool": "get_active_blocks",
+  "arguments": {},
+  "isError": false,
+  "text": "No active billing blocks right now."
+ },
+ {
+  "data": "empty",
+  "tool": "get_rate_limits",
+  "arguments": {},
+  "isError": false,
+  "text": "No rate limit data available. Run \"cc-telemetry setup-statusline\" so Claude Code reports your limits."
+ },
+ {
+  "data": "empty",
+  "tool": "get_machines",
+  "arguments": {},
+  "isError": false,
+  "text": "No machines registered. Deploy an agent first."
+ },
+ {
+  "data": "empty",
+  "tool": "get_projects",
+  "arguments": {},
+  "isError": false,
+  "text": "No project data found for the last 30 days."
+ },
+ {
+  "data": "empty",
+  "tool": "get_plan_savings",
+  "arguments": {},
+  "isError": false,
+  "text": "No plan configured. Set your plan in Dashboard → Settings → Your Plan."
+ },
+ {
+  "data": "empty",
+  "tool": "compare_periods",
+  "arguments": {},
+  "isError": false,
+  "text": "Period comparison: Last week vs This week\n\n                          Last week      This week     Change\n--------------------------------------------------------------\nCost                 $         0.00 $         0.00         0%\nTokens                            0              0         0%"
+ },
+ {
+  "data": "empty",
+  "tool": "get_trends",
+  "arguments": {},
+  "isError": false,
+  "text": "Not enough data for trend analysis (need 3+ days, have 0)."
+ },
+ {
+  "data": "empty",
+  "tool": "detect_anomalies",
+  "arguments": {},
+  "isError": false,
+  "text": "Not enough data (need 3+ days, have 0)."
+ },
+ {
+  "data": "empty",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "a",
+   "project_b": "b"
+  },
+  "isError": false,
+  "text": "Neither 'a' nor 'b' found in the last 30 days."
+ },
+ {
+  "data": "empty",
+  "tool": "get_cost_forecast",
+  "arguments": {},
+  "isError": false,
+  "text": "Not enough data for forecast (need 3+ days, have 0)."
+ },
+ {
+  "data": "edge",
+  "tool": "get_daily_usage",
+  "arguments": {},
+  "isError": false,
+  "text": "Daily usage — last 7 days (total: $0.40, 19 tokens)\n\nDate               Cost         Tokens       Opus     Sonnet      Haiku\n----------------------------------------------------------------------\n2026-12-05   $     0.10            12 $     0.00 $     0.00 $     0.00\n2026-12-06   $     0.10             7 $     0.00 $     0.00 $     0.00\n2026-12-07   $     0.10             0 $     0.00 $     0.00 $     0.00\n2026-12-08   $     0.10             0 $     0.00 $     0.00 $     0.00"
+ },
+ {
+  "data": "edge",
+  "tool": "get_weekly_usage",
+  "arguments": {},
+  "isError": true,
+  "text": "Error executing tool get_weekly_usage: unsupported format string passed to NoneType.__format__"
+ },
+ {
+  "data": "edge",
+  "tool": "get_weekly_usage",
+  "arguments": {
+   "weeks": 2
+  },
+  "isError": true,
+  "text": "Error executing tool get_weekly_usage: unsupported format string passed to NoneType.__format__"
+ },
+ {
+  "data": "edge",
+  "tool": "get_active_blocks",
+  "arguments": {},
+  "isError": true,
+  "text": "Error executing tool get_active_blocks: can only join an iterable"
+ },
+ {
+  "data": "edge",
+  "tool": "get_rate_limits",
+  "arguments": {},
+  "isError": true,
+  "text": "Error executing tool get_rate_limits: 'NoneType' object is not subscriptable"
+ },
+ {
+  "data": "edge",
+  "tool": "get_machines",
+  "arguments": {},
+  "isError": true,
+  "text": "Error executing tool get_machines: unsupported format string passed to NoneType.__format__"
+ },
+ {
+  "data": "edge",
+  "tool": "get_projects",
+  "arguments": {},
+  "isError": false,
+  "text": "Top 4 projects — last 30 days (total: $13.50)\n\n#   Project                              Cost         Tokens Model           Machines\n-------------------------------------------------------------------------------------\n1   projeto-ação                   $     7.50           200 claude-sonnet-5        3\n2   projeto-ação                   $     5.00           100 claude-opus-5          1\n3   ?                              $     1.00             1 —                      1\n4   zero                           $     0.00             0 —                      0"
+ },
+ {
+  "data": "edge",
+  "tool": "get_plan_savings",
+  "arguments": {},
+  "isError": false,
+  "text": "Plan savings analysis\n\nPlan:              None ($20/mo)\nAPI equivalent:    $0.40/mo (based on last 30 days)\nSavings:           $-19.60/mo (-98% ROI)\n\nYour usage ($0.40/mo) is below the plan cost. Consider downgrading."
+ },
+ {
+  "data": "edge",
+  "tool": "get_plan_savings",
+  "arguments": {
+   "days": 45
+  },
+  "isError": false,
+  "text": "Plan savings analysis\n\nPlan:              None ($20/mo)\nAPI equivalent:    $0.27/mo (based on last 45 days)\nSavings:           $-19.73/mo (-99% ROI)\n\nYour usage ($0.27/mo) is below the plan cost. Consider downgrading."
+ },
+ {
+  "data": "edge",
+  "tool": "compare_periods",
+  "arguments": {},
+  "isError": true,
+  "text": "Error executing tool compare_periods: unsupported format string passed to NoneType.__format__"
+ },
+ {
+  "data": "edge",
+  "tool": "get_trends",
+  "arguments": {},
+  "isError": false,
+  "text": "Usage trend — last 30 days\n\nDirection:       STABLE (+0.0000 $/day)\nAvg daily cost:  $0.10\nStd deviation:   $0.00\nFirst half avg:  $0.10/day\nSecond half avg: $0.10/day (+0.0%)\n\n7-day projection: $0.70 total ($0.10/day avg)"
+ },
+ {
+  "data": "edge",
+  "tool": "detect_anomalies",
+  "arguments": {},
+  "isError": false,
+  "text": "No variation in daily costs over the last 14 days (avg: $0.10/day)."
+ },
+ {
+  "data": "edge",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "projeto-ação",
+   "project_b": "zero"
+  },
+  "isError": false,
+  "text": "Project comparison — last 30 days\n\n                        projeto-ação                 zero       Diff\n--------------------------------------------------------------------\nCost            $               7.50 $               0.00    -100.0%\nTokens                           200                    0    -100.0%\nPrimary model        claude-sonnet-5                    —\nMachines                           3                    0\n\nzero is cheaper by $7.50"
+ },
+ {
+  "data": "edge",
+  "tool": "compare_projects",
+  "arguments": {
+   "project_a": "zero",
+   "project_b": "zero"
+  },
+  "isError": false,
+  "text": "Project comparison — last 30 days\n\n                                zero                 zero       Diff\n--------------------------------------------------------------------\nCost            $               0.00 $               0.00         0%\nTokens                             0                    0         0%\nPrimary model                      —                    —\nMachines                           0                    0"
+ },
+ {
+  "data": "edge",
+  "tool": "get_cost_forecast",
+  "arguments": {
+   "days_ahead": 2
+  },
+  "isError": false,
+  "text": "Cost forecast — next 2 days (based on last 4 days)\n\nPredicted total:  $0.20\nDaily average:    $0.10/day\nConfidence range: $0.20 — $0.20\nTrend:            +0.0000 $/day\n\nRecent average:   $0.10/day (last 4 days)\n\nDay   Date          Predicted\n------------------------------\n1     2026-12-09   $     0.10\n2     2026-12-10   $     0.10"
+ },
+ {
+  "data": "spiky",
+  "tool": "get_trends",
+  "arguments": {},
+  "isError": false,
+  "text": "Usage trend — last 30 days\n\nDirection:       DOWN (-10.0000 $/day)\nAvg daily cost:  $25.00\nStd deviation:   $18.71\nFirst half avg:  $40.00/day\nSecond half avg: $10.00/day (-75.0%)\n\n7-day projection: $0.00 total ($0.00/day avg)"
+ },
+ {
+  "data": "spiky",
+  "tool": "detect_anomalies",
+  "arguments": {
+   "threshold_std": 1.4
+  },
+  "isError": false,
+  "text": "No anomalies detected in the last 14 days.\nAverage: $25.00/day, StdDev: $18.71, Threshold: 1.4x"
+ },
+ {
+  "data": "spiky",
+  "tool": "detect_anomalies",
+  "arguments": {
+   "threshold_std": 0
+  },
+  "isError": false,
+  "text": "Anomalies detected — last 14 days (avg: $25.00/day, threshold: 0.0x StdDev)\n\nDate               Cost     vs Avg  Z-score\n--------------------------------------------\n2026-12-01   $    50.00 +$   25.00     +1.3\n2026-12-02   $    40.00 +$   15.00     +0.8\n2026-12-03   $    30.00 +$    5.00     +0.3\n2026-12-04   $    20.00 $   -5.00     -0.3\n2026-12-05   $    10.00 $  -15.00     -0.8\n2026-12-06   $     0.00 $  -25.00     -1.3"
+ },
+ {
+  "data": "spiky",
+  "tool": "get_cost_forecast",
+  "arguments": {
+   "days_ahead": 8
+  },
+  "isError": false,
+  "text": "Cost forecast — next 8 days (based on last 6 days)\n\nPredicted total:  $0.00\nDaily average:    $0.00/day\nConfidence range: $0.00 — $149.67\nTrend:            -10.0000 $/day\n\nRecent average:   $25.00/day (last 6 days)\n\nDay   Date          Predicted\n------------------------------\n1     2026-12-09   $     0.00\n2     2026-12-10   $     0.00\n3     2026-12-11   $     0.00\n4     2026-12-12   $     0.00\n5     2026-12-13   $     0.00\n6     2026-12-14   $     0.00\n7     2026-12-15   $     0.00\n8     2026-12-16   $     0.00"
+ },
+ {
+  "data": "spiky",
+  "tool": "get_machines",
+  "arguments": {},
+  "isError": false,
+  "text": "1 machine(s)\n\nName                       Cost         Tokens  Days Last Sync           Top Project\n----------------------------------------------------------------------------------------\nTestUser-A           $     1.00             1     1 2026-12-01          x"
+ },
+ {
+  "data": "spiky",
+  "tool": "get_active_blocks",
+  "arguments": {},
+  "isError": true,
+  "text": "Error executing tool get_active_blocks: sequence item 0: expected str instance, int found"
+ },
+ {
+  "data": "spiky",
+  "tool": "get_plan_savings",
+  "arguments": {},
+  "isError": false,
+  "text": "No plan configured. Set your plan in Dashboard → Settings → Your Plan."
+ }
+]

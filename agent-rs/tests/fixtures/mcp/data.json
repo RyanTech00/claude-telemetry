@@ -1,0 +1,132 @@
+{
+  "today": "2026-12-08",
+  "datasets": {
+    "main": {
+      "rpc": [
+        {"fn": "get_usage_summary", "args": {"p_start_date": "2026-11-30", "p_end_date": "2026-12-06"}, "rows": [
+          {"date": "2026-11-30", "total_cost": 12.5, "total_tokens": 1000000},
+          {"date": "2026-12-01", "total_cost": 30.125, "total_tokens": 2500000},
+          {"date": "2026-12-03", "total_cost": 7.005, "total_tokens": 600000}
+        ]},
+        {"fn": "get_usage_summary", "args": {"p_start_date": "2026-12-07", "p_end_date": "2026-12-08"}, "rows": [
+          {"date": "2026-12-07", "total_cost": 44.444, "total_tokens": 3000000},
+          {"date": "2026-12-08", "total_cost": 5.5, "total_tokens": 400000}
+        ]},
+        {"fn": "get_usage_summary", "args": {"p_start_date": "2026-12-05", "p_end_date": "2026-12-08", "p_machine_id": "m1"}, "rows": [
+          {"date": "2026-12-07", "total_cost": 1234.567, "total_tokens": 1234567890, "opus_cost": 1200.0, "sonnet_cost": 34.0, "haiku_cost": 0.567, "machine_count": 1}
+        ]},
+        {"fn": "get_usage_summary", "rows": [
+          {"date": "2026-11-25", "total_cost": 10.1, "total_tokens": 900000, "opus_cost": 9.0, "sonnet_cost": 1.0, "haiku_cost": 0.1, "machine_count": 1},
+          {"date": "2026-11-26", "total_cost": 12.2, "total_tokens": 1100000, "opus_cost": 12.2, "sonnet_cost": 0, "haiku_cost": 0, "machine_count": 1},
+          {"date": "2026-11-27", "total_cost": 9.95, "total_tokens": 870000, "opus_cost": 9.95, "sonnet_cost": 0, "haiku_cost": 0, "machine_count": 2},
+          {"date": "2026-11-28", "total_cost": 11.3, "total_tokens": 1000000, "opus_cost": 11.3, "sonnet_cost": 0, "haiku_cost": 0, "machine_count": 1},
+          {"date": "2026-11-30", "total_cost": 95.75, "total_tokens": 9000000, "opus_cost": 95.75, "sonnet_cost": 0, "haiku_cost": 0, "machine_count": 2},
+          {"date": "2026-12-01", "total_cost": 13.0, "total_tokens": 1200000, "opus_cost": 12.0, "sonnet_cost": 0.5, "haiku_cost": 0.5, "machine_count": 1},
+          {"date": "2026-12-02", "total_cost": 8.4, "total_tokens": 800000, "opus_cost": 8.4, "sonnet_cost": 0, "haiku_cost": 0, "machine_count": 1},
+          {"date": "2026-12-04", "total_cost": 14.875, "total_tokens": 1300000, "opus_cost": 14.875, "sonnet_cost": 0, "haiku_cost": 0, "machine_count": 1},
+          {"date": "2026-12-05", "total_cost": 0.015, "total_tokens": 1500, "opus_cost": 0, "sonnet_cost": 0, "haiku_cost": 0.015, "machine_count": 1},
+          {"date": "2026-12-07", "total_cost": 21.33, "total_tokens": 2000000, "opus_cost": 21.33, "sonnet_cost": 0, "haiku_cost": 0, "machine_count": 2},
+          {"date": "2026-12-08", "total_cost": 18.6, "total_tokens": 1700000, "opus_cost": 18.6, "sonnet_cost": 0, "haiku_cost": 0, "machine_count": 1}
+        ]},
+        {"fn": "get_project_costs", "args": {"p_start_date": "2026-11-30", "p_end_date": "2026-12-06"}, "rows": [
+          {"project": "my-project", "total_cost": 40.0, "total_tokens": 3000000, "primary_model": "claude-opus-5", "machines_used": 2},
+          {"project": "other-project", "total_cost": 9.63, "total_tokens": 1100000, "primary_model": "claude-sonnet-5", "machines_used": 1},
+          {"project": "gone-project", "total_cost": 2.5, "total_tokens": 1000, "primary_model": "claude-haiku-5-5", "machines_used": 1}
+        ]},
+        {"fn": "get_project_costs", "args": {"p_start_date": "2026-12-07", "p_end_date": "2026-12-08"}, "rows": [
+          {"project": "my-project", "total_cost": 30.0, "total_tokens": 2000000, "primary_model": "claude-opus-5", "machines_used": 2},
+          {"project": "new-project", "total_cost": 19.944, "total_tokens": 1400000, "primary_model": "claude-opus-5-5", "machines_used": 1}
+        ]},
+        {"fn": "get_project_costs", "rows": [
+          {"project": "other-project", "total_cost": 52.25, "total_tokens": 4000000, "primary_model": "claude-sonnet-5", "machines_used": 1},
+          {"project": "my-project", "total_cost": 160.5, "total_tokens": 15000000, "primary_model": "claude-opus-5", "machines_used": 2},
+          {"project": "a-very-long-project-name-that-exceeds-thirty", "total_cost": 3.0, "total_tokens": 250000, "primary_model": null, "machines_used": 1},
+          {"project": "tiny", "total_cost": 0.004, "total_tokens": 12, "primary_model": "claude-haiku-5-5", "machines_used": 1}
+        ]},
+        {"fn": "get_weekly_rate_estimate", "rows": [
+          {"week_start": "2026-11-23", "week_cost": 43.55, "week_tokens": 3870000, "avg_daily_cost": 10.8875, "projected_weekly_cost": 76.2125, "days_active": 4},
+          {"week_start": "2026-12-07", "week_cost": 39.93, "week_tokens": 3700000, "avg_daily_cost": 19.965, "projected_weekly_cost": 139.755, "days_active": 2},
+          {"week_start": "2026-11-30", "week_cost": 132.04, "week_tokens": 12301500, "avg_daily_cost": 26.408, "projected_weekly_cost": 184.856, "days_active": 5},
+          {"week_start": "2026-11-16", "week_cost": 1.0, "week_tokens": 10, "avg_daily_cost": 1.0, "projected_weekly_cost": 7.0, "days_active": 1},
+          {"week_start": "2026-11-09", "week_cost": 2.0, "week_tokens": 20, "avg_daily_cost": 2.0, "projected_weekly_cost": 14.0, "days_active": 1}
+        ]},
+        {"fn": "get_machine_summary", "rows": [
+          {"machine_id": "m2", "machine_name": "TestUser-Laptop", "total_cost": 20.5, "total_tokens": 1500000, "days_active": 3, "last_activity": "2026-12-07", "top_project": "other-project", "last_sync_at": null, "sync_interval_minutes": 15},
+          {"machine_id": "m1", "machine_name": "TestUser-PC", "total_cost": 190.75, "total_tokens": 17000000, "days_active": 11, "last_activity": "2026-12-08", "top_project": "my-project", "last_sync_at": "2026-12-08T10:11:12.123456", "sync_interval_minutes": 60},
+          {"machine_id": "m3", "machine_name": null, "total_cost": 0, "total_tokens": 0, "days_active": 0, "last_activity": null, "top_project": null, "last_sync_at": null, "sync_interval_minutes": 15}
+        ]}
+      ],
+      "tables": [
+        {"table": "blocks", "rows": [
+          {"machine_id": "m1", "block_start": "2026-12-08T09:00:00+00:00", "is_active": true, "duration_minutes": 125, "cost_usd": 18.6, "total_tokens": 1700000, "models": ["claude-opus-5", "claude-haiku-5-5"], "machines": {"name": "TestUser-PC"}},
+          {"machine_id": "m2", "block_start": "2026-12-08T08:00:00+00:00", "is_active": true, "duration_minutes": null, "cost_usd": 0.004, "total_tokens": 12, "models": [], "machines": null},
+          {"machine_id": "m3", "block_start": "2026-12-07T08:00:00+00:00", "is_active": false, "duration_minutes": 300, "cost_usd": 3.0, "total_tokens": 99, "models": [], "machines": null}
+        ]},
+        {"table": "rate_limits", "rows": [
+          {"machine_id": "m1-aaaa-bbbb-cccc", "timestamp": "2026-12-08T10:00:00+00:00", "window_5h_percent": 42.25, "window_1w_percent": 61.0, "machines": {"name": "TestUser-PC"}},
+          {"machine_id": "m2-dddd-eeee-ffff", "timestamp": "2026-12-08T09:00:00+00:00", "window_5h_percent": 12, "window_1w_percent": 92.5, "machines": {"name": "TestUser-Laptop"}},
+          {"machine_id": "m1-aaaa-bbbb-cccc", "timestamp": "2026-12-08T08:00:00+00:00", "window_5h_percent": 99.0, "window_1w_percent": 99.0, "machines": {"name": "TestUser-PC"}},
+          {"machine_id": "m3-gggg-hhhh-iiii", "timestamp": "2026-12-08T07:00:00+00:00", "window_5h_percent": null, "window_1w_percent": null, "machines": null},
+          {"machine_id": "m4-jjjj-kkkk-llll", "timestamp": "2026-12-08T06:00:00+00:00", "window_5h_percent": 0, "machines": {}}
+        ]},
+        {"table": "user_preferences", "rows": [{"plan_cost": 100, "plan_name": "Max 5x"}]}
+      ]
+    },
+    "empty": {"rpc": [], "tables": []},
+    "edge": {
+      "rpc": [
+        {"fn": "get_usage_summary", "rows": [
+          {"date": "2026-12-05", "total_cost": 0.1, "total_tokens": "12"},
+          {"date": "2026-12-06", "total_cost": "0.1", "total_tokens": 7},
+          {"date": "2026-12-07", "total_cost": 0.1, "total_tokens": null},
+          {"date": "2026-12-08", "total_cost": 0.1}
+        ]},
+        {"fn": "get_project_costs", "rows": [
+          {"project": "projeto-ação", "total_cost": 5.0, "total_tokens": 100, "primary_model": "claude-opus-5", "machines_used": 1},
+          {"project": null, "total_cost": 1.0, "total_tokens": 1, "primary_model": null, "machines_used": 1},
+          {"project": "projeto-ação", "total_cost": 7.5, "total_tokens": 200, "primary_model": "claude-sonnet-5", "machines_used": 3},
+          {"project": "zero", "total_cost": 0, "total_tokens": 0, "primary_model": "", "machines_used": 0}
+        ]},
+        {"fn": "get_weekly_rate_estimate", "rows": [
+          {"week_start": null, "week_cost": 1.0, "week_tokens": 1, "avg_daily_cost": 1.0, "projected_weekly_cost": 7.0, "days_active": 1},
+          {"week_start": "2026-12-07", "week_cost": -0.004, "week_tokens": -5, "avg_daily_cost": null, "projected_weekly_cost": 0, "days_active": null},
+          {"week_start": "2026-11-30", "week_cost": 1e-7, "week_tokens": 99999999999, "avg_daily_cost": 0.005, "projected_weekly_cost": 0.015, "days_active": 7}
+        ]},
+        {"fn": "get_machine_summary", "rows": [
+          {"machine_name": "TestUser-A", "total_cost": 5, "total_tokens": 1, "days_active": 1, "last_activity": "2026-12-01", "top_project": "x", "last_sync_at": "2026-12-01 05:06:07"},
+          {"machine_name": "TestUser-B", "total_cost": 5.0, "total_tokens": 2, "days_active": null, "last_activity": null, "top_project": null, "last_sync_at": "not a date"}
+        ]}
+      ],
+      "tables": [
+        {"table": "blocks", "rows": [
+          {"block_start": "2026-12-08T09:00:00+00:00", "is_active": true, "duration_minutes": 5, "cost_usd": 1, "total_tokens": 3, "models": null, "machines": {"name": null}}
+        ]},
+        {"table": "rate_limits", "rows": [
+          {"machine_id": null, "window_5h_percent": 81, "window_1w_percent": null, "machines": {"name": "TestUser-Laptop"}}
+        ]},
+        {"table": "user_preferences", "rows": [{"plan_cost": "20", "plan_name": null}]}
+      ]
+    },
+    "spiky": {
+      "rpc": [
+        {"fn": "get_usage_summary", "rows": [
+          {"date": "2026-12-01", "total_cost": 50.0, "total_tokens": 1},
+          {"date": "2026-12-02", "total_cost": 40.0, "total_tokens": 1},
+          {"date": "2026-12-03", "total_cost": 30.0, "total_tokens": 1},
+          {"date": "2026-12-04", "total_cost": 20.0, "total_tokens": 1},
+          {"date": "2026-12-05", "total_cost": 10.0, "total_tokens": 1},
+          {"date": "2026-12-06", "total_cost": 0.0, "total_tokens": 1}
+        ]},
+        {"fn": "get_machine_summary", "rows": [
+          {"machine_name": "TestUser-A", "total_cost": 1, "total_tokens": 1, "days_active": 1, "last_activity": "2026-12-01", "top_project": "x", "last_sync_at": null}
+        ]}
+      ],
+      "tables": [
+        {"table": "blocks", "rows": [
+          {"block_start": "2026-12-08T09:00:00+00:00", "is_active": true, "duration_minutes": 5, "cost_usd": 1, "total_tokens": 3, "models": [1]}
+        ]},
+        {"table": "user_preferences", "rows": [{"plan_cost": 0, "plan_name": "Pro"}]}
+      ]
+    }
+  }
+}
