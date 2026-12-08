@@ -127,26 +127,31 @@ Data retention needs no agent work: it runs on the server
 (`apply_retention()` from migration 007, called by the dashboard's cron
 worker). The agent only has to keep writing the same tables.
 
-## 4. Shipping
+## 4. Shipping (decided)
 
-- One binary per target from GitHub Actions on tag: `x86_64-pc-windows-msvc`,
-  `aarch64-pc-windows-msvc`, `x86_64/aarch64-apple-darwin` (or a universal
-  binary), `x86_64/aarch64-unknown-linux-musl` (static). Release assets plus
-  `SHA256SUMS`.
-- Install: a one-line script per OS (`install.ps1` / `install.sh`) that
-  downloads the right asset to `~/.claude-telemetry/bin/` (no admin rights) and
-  runs `cc-telemetry setup`. Also `cargo install cc-telemetry`, and later
-  winget / Homebrew tap.
-- Update: `cc-telemetry update` (same code as the remote update), and the
-  dashboard/Telegram flow from step 7.
-- PyPI: publish one last `cc-telemetry` 0.5.x whose only job is to bridge:
-  `cc-telemetry migrate` downloads the native binary, re-points the scheduled
-  task, hooks, status line and MCP entry at it, and stops the Python daemon.
-  The remote updater in 0.4.x installs that release when asked, so machines can
-  be moved from the dashboard. After that, the PyPI package is marked
-  deprecated (README + classifier) and gets no new features.
-  Alternative to consider: ship the binaries inside platform wheels (like ruff
-  does) so `pip install cc-telemetry` keeps working with no Python at runtime.
+- GitHub Releases on tag `v*` (`.github/workflows/release-agent.yml`): raw
+  binaries `cc-telemetry-<target>[.exe]` (and `cc-telemetryw-<target>.exe` on
+  Windows) for x86_64/aarch64 Windows, macOS and Linux (static musl), plus
+  `SHA256SUMS` and the install scripts.
+- Install without Python: `install.ps1` / `install.sh` put the program in
+  `~/.claude-telemetry/bin/`, add it to the user PATH (no admin) and point at
+  `cc-telemetry setup` (or `migrate` when a config exists).
+- PyPI keeps the name `cc-telemetry`; nothing is removed. From 0.5.0 it ships
+  platform wheels (about 2.4 MB, no dependencies) holding the binary and a
+  tiny stdlib shim package `claude_telemetry`, so the commands the Python agent
+  wrote into the scheduled task, hooks, status line and MCP config keep
+  working after `pip install -U cc-telemetry`. On first use the shim runs
+  `cc-telemetry migrate --quiet`, which points all of them at the binary.
+  The 0.4.x remote updater therefore moves machines from the dashboard.
+- What pip leaves behind: the old dependencies (about 200 MB with Node.js)
+  stay installed after the upgrade. `cc-telemetry doctor` lists them and
+  `cc-telemetry migrate --remove-python-deps` removes the ones no other
+  package needs.
+- Updates: `cc-telemetry update` and the dashboard request use pip for a wheel
+  install and the release assets (checked against `SHA256SUMS`) otherwise.
+- Before the first tag: add `release-agent.yml` (environment `pypi`) as a
+  trusted publisher of `cc-telemetry` on PyPI. `publish-pypi.yml` (the pure
+  Python package) is manual only and refuses versions from 0.5.0 on.
 
 ## 5. Compatibility rules
 
@@ -168,19 +173,22 @@ worker). The agent only has to keep writing the same tables.
 - Records are checked to be identical to the Python agent's before sync is
   turned on (milestone 1 tooling).
 
-## 6. Known differences / bugs carried over on purpose
+## 6. Differences from the Python agent on purpose
 
-- Session `project`: ccusage 20 reports `sessionId` as the session UUID (it
-  used to be the project folder), so the Python agent's
-  `_session_id_to_project` turns it into fragments such as `84e0-885755716d4e`.
-  The Rust collector reproduces this so rows stay identical; fix it in both
-  agents at once later (derive it from `projectPath` with the same rule as the
-  daily `project`), since it changes what the dashboard shows.
-- Daily `project` uses the same prefix rule (`documents-`, `projects-`, …) on
-  the encoded folder name, so `C--` and the user folder name show up for
+- Session `project` and `is_subagent` come from the project folder, as in the
+  daily records (fixed in both agents; ccusage 20 moved the session UUID into
+  `sessionId`, which the old mapping expected to be the folder).
+- Effort usage also counts transcripts whose path is longer than 260
+  characters (the Python scan skipped them on Windows).
+- Daily `project` uses the same prefix rule (`documents-`, `projects-`, ...)
+  on the encoded folder name, so `C--` and the user folder name show up for
   sessions started outside a project folder. Kept as is.
+- Smaller ones are listed in the commit messages: setup keeps unknown config
+  keys, uninstall also removes hooks, status line and MCP entry, the daemon
+  stops cleanly on Ctrl-Break, `setup-mcp` refuses to overwrite a broken
+  `~/.claude.json`.
 
 ## 7. Status
 
-Milestone 1 is done and checked, see `README.md` in this folder for how to
-run it and what is left.
+Everything in §3 is ported and checked (see README.md). Left: the first
+release (tag, PyPI trusted publisher) and running the Unix builds for real.

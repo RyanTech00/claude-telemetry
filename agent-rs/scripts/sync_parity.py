@@ -104,6 +104,7 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rust", default=str(CRATE / "target" / "release" / ("cc-telemetry.exe" if os.name == "nt" else "cc-telemetry")))
     ap.add_argument("--python", default=sys.executable)
+    ap.add_argument("--python-src", default=str(CRATE.parent / "agent"), help="folder holding the claude_telemetry package to compare with")
     ap.add_argument("--keep", action="store_true", help="keep the temp home and print its path")
     ap.add_argument("--include-live", action="store_true", help="also compare rows that are still changing")
     ap.add_argument("--plan-usage", action="store_true", help="also read the plan limits (Anthropic, read-only)")
@@ -147,7 +148,7 @@ def main() -> int:
     ):
         env = fresh_env()
         if label == "python":  # this repo's agent, not an installed copy
-            env["PYTHONPATH"] = str(CRATE.parent / "agent")
+            env["PYTHONPATH"] = a.python_src
         results[label] = run(label, cmd, env)
         print(f"{label}: {len(results[label])} requests")
 

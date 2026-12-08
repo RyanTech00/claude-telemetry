@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main]
+    branches: [main, 'feat/**']
 
 jobs:
   agent-tests:
@@ -17,6 +17,30 @@ jobs:
           cd agent
           pip install -e ".[dev]"
           pytest -v
+
+  agent-rs-tests:
+    # The native agent on the three OSes (the Unix code is only compiled here).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: agent-rs
+    env:
+      CC_TELEMETRY_OFFLINE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent-rs
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
 
   dashboard-build:
     runs-on: ubuntu-latest

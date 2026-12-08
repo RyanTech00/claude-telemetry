@@ -1,79 +1,60 @@
-# cc-telemetry agent in Rust (work in progress)
+# cc-telemetry agent in Rust
 
-A native replacement for the Python agent in `../agent`, so that installing the
-agent is one small file instead of Python + 200 MB of packages + Node.js.
-Why and how: [PLAN.md](PLAN.md).
+The native agent that replaces the Python one in `../agent`: one ~3 MB
+program (`cc-telemetry`, plus the windowless `cc-telemetryw.exe` on Windows)
+instead of Python, about 200 MB of packages and Node.js. Why and how:
+[PLAN.md](PLAN.md).
 
-## Milestone 1: local collection (done)
-
-`cc-telemetry-rs collect` reads Claude Code's transcripts
-(`~/.claude/projects/**/*.jsonl`, or `CLAUDE_CONFIG_DIR`) and prints the
-daily usage, session and block records the Python agent sends to Supabase:
-
-```
-cargo build --release
-target/release/cc-telemetry-rs collect [--since YYYYMMDD] [--only daily|sessions|blocks] [--timings]
-```
-
-No ccusage and no Node.js: the logs are parsed, deduplicated and priced
-in-process, following ccusage 20.1.2's rules (the version the Python agent
-pins), so the numbers are the same.
+It has every command of the Python CLI (`cc-telemetry --help`), with the same
+flags, config file, `features` flags, log files and Supabase requests, plus
+`migrate`, `update` and `collect`.
 
 | Module | What it does |
 |---|---|
-| `scan.rs` | finds the `projects` folders and `.jsonl` files, file identity (project, session) |
-| `parse.rs` | one JSONL line -> usage entries (strict where ccusage is strict) |
-| `dedupe.rs` | each API response counted once across files, sidechain replays dropped |
-| `pricing.rs` | embedded Claude price table, long-context tiers, fast mode |
-| `report.rs` | `DailyUsage`, `SessionUsage`, `BlockUsage`, shaped like `agent/claude_telemetry/models.py` |
-| `project.rs` | the Python agent's project-name rule |
-| `config.rs` | reads `~/.claude-telemetry/config.json` (not used by `collect` yet) |
+| `scan.rs`, `parse.rs`, `dedupe.rs`, `pricing.rs`, `report.rs` | the collector: reads `~/.claude/projects/**/*.jsonl`, dedupes and prices it with ccusage 20.1.2's rules (response chains included), every Claude model from the LiteLLM table (embedded, refreshed once a day) |
+| `effort.rs`, `stats.rs` | effort usage and `stats-cache.json` |
+| `sync.rs`, `supabase.rs`, `http.rs` | the sync through PostgREST (ureq + rustls) |
+| `plan_usage.rs`, `limits_watch.rs`, `statusline.rs` | plan limits from the Claude login, the watcher, the status line command |
+| `daemon.rs`, `hook_sync.rs`, `service.rs` | the background loop, the Claude Code hook, Task Scheduler / launchd / systemd |
+| `setup.rs`, `claude_settings.rs`, `doctor.rs`, `migrate.rs` | setup, hooks / status line / MCP registration, health check, moving a PC off the Python agent |
+| `updater.rs` | remote and manual updates (pip for wheel installs, GitHub Releases otherwise) |
+| `mcp.rs` | the MCP server (12 tools, stdio JSON-RPC) |
 
-### Checked against the Python agent
+## Checked against the Python agent and ccusage
 
-`scripts/compare.py` runs the Python agent's collectors (which call ccusage)
-and the Rust binary back to back and diffs every record:
+On the development PC (250 files, 1.6 GB of logs, 2026-12-08):
 
-```
-python scripts/compare.py target/release/cc-telemetry-rs.exe
-```
+- `scripts/compare.py --offline` (with `PYTHONPATH=../agent`): 218 daily, 108
+  session, 2 block and 224 effort records, identical to the Python agent's,
+  in the same order, costs equal to the last bit.
+- `scripts/sync_parity.py --python-src <agent 0.4.1>`: both agents run `sync`
+  against a local fake PostgREST that records the requests. 19 of 21 requests
+  are identical; the other two are effort usage, where Rust also reads the
+  transcripts whose path is longer than 260 characters (Python skips them, as
+  ccusage does not), and the rows of the session writing logs during the run.
+- The status line command, the plan-limits parsing and signature, and 91 MCP
+  tool calls give byte-identical output to the Python code; the MCP server
+  also matched it on 74 read-only calls against the real database.
+- `tests/fixtures`: ccusage itself gives the same tokens and costs
+  (`CLAUDE_CONFIG_DIR=tests/fixtures`, and `tests/fixtures/chain` for
+  response chains).
 
-On the development PC (240 files, 1.6 GB of logs, 2026-12-08): 216 daily,
-107 session and 3 block records, all identical, in the same order, with costs
-equal to the last bit. With `CLAUDE_CONFIG_DIR` pointing at
-`tests/fixtures`, ccusage and the Rust collector also agree on the test
-fixture (fast mode, long-context tier, subagent files, duplicates, sidechain
-replay).
+`cargo test` runs about 230 unit tests and the end-to-end tests
+(`tests/collect.rs`, `tests/mcp.rs`); CI runs them on Linux, macOS and Windows.
 
-Tests: `cargo test` (unit tests per module, `tests/collect.rs` end to end
-on `tests/fixtures`).
+| | Python agent 0.4 | Rust agent |
+|---|---|---|
+| Installed size | 204 MB of packages (120 MB Node.js) | 3.2 MB (6.4 MB with `cc-telemetryw.exe`) |
+| Reading the logs for one sync | 3.2 s (three ccusage runs) | 0.5 s (one pass) |
+| Memory while reading | 74–111 MB per ccusage run, plus Python | about 80 MB peak, once |
 
-## What is left
+## Known gaps
 
-In the order of PLAN.md §3:
-
-1. **Sync to Supabase** through PostgREST with the service key: machine
-   upsert, `daily_usage`, `sessions`, `blocks` (with deactivation),
-   `sync_log`, `machines.last_sync_at` / `agent_version`, `last_sync` in the
-   config. Then effort usage and `stats-cache.json` in the same pass.
-2. Plan limits from the Claude Code OAuth login and the limits watcher.
-3. `setup`, `doctor`, `status`, `local`.
-4. `setup-hooks`, `setup-statusline`, `setup-mcp`, `hook-status`.
-5. Daemon, scheduled task / launchd / systemd.
-6. Remote self-update from GitHub Releases.
-7. MCP server.
-8. Release builds per OS, install scripts, the PyPI bridge release.
-
-Known gaps in the collector:
-
-- ccusage's response-chain merge, for lines with a `message.id` but no
-  `requestId`. Only `<synthetic>` lines are like that today, and they carry
-  no tokens.
-- The price table covers the Claude models in use (fable 5.2, opus 4.6–5.5,
-  sonnet 4.5–5.5, haiku 4.5/5.5). Other models cost 0 until the LiteLLM
-  refresh (PLAN.md §2) is in.
-- The session `project` field copies a Python agent bug: it is derived from
-  the session UUID. See PLAN.md §6.
+- Model names that are not in the LiteLLM table cost 0 (ccusage also tries a
+  fuzzy match through models.dev).
+- The Unix-only code (signals, launchd, systemd, keychain) is compiled and
+  tested only in CI, and `install-service` / `migrate` were tested on
+  generated files, not against a real Task Scheduler.
 
 ## Installing
 

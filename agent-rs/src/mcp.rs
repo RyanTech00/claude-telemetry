@@ -305,7 +305,7 @@ mod tests {
                     rows.retain(|r| match r.get(*k) {
                         Some(Value::String(s)) => s == want,
                         Some(Value::Bool(b)) => want.eq_ignore_ascii_case(&b.to_string()),
-                        Some(other) => other.to_string() == want,
+                        Some(other) => *other == *want,
                         None => false,
                     });
                 }
