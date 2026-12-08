@@ -106,6 +106,22 @@ class TestCollectSessionUsage:
         assert paperclip.project == "Paperclip"
 
     @patch("claude_telemetry.collector._run_command")
+    def test_project_from_project_path(self, mock_run: MagicMock) -> None:
+        # ccusage >= 20: sessionId is the session UUID, the folder is in projectPath.
+        mock_run.return_value = json.dumps({"sessions": [
+            {"sessionId": "84e0b3c1-1111-2222-3333-885755716d4e",
+             "projectPath": "C--Users-TestUser-Documents-my-project", "totalCost": 1.0},
+            {"sessionId": "agent-x",
+             "projectPath": "C--Users-TestUser--paperclip-instances-default-workspaces-abc\\sess-a",
+             "totalCost": 1.0},
+        ]})
+        records = collect_session_usage()
+        assert records[0].project == "my-project"
+        assert records[0].is_subagent is False
+        assert records[1].project == "Paperclip"
+        assert records[1].is_subagent is True
+
+    @patch("claude_telemetry.collector._run_command")
     def test_preserves_last_activity(self, mock_run: MagicMock) -> None:
         mock_run.return_value = _load_fixture("session_output.json")
 

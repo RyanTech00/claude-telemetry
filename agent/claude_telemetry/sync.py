@@ -10,6 +10,7 @@ from typing import Any
 from supabase import create_client, Client
 
 from .config import load_config, update_last_sync, get_last_sync
+from .effort import since_from_last_sync
 from .models import DailyUsage, EffortUsage, SessionUsage, RateLimit, StatsExtra, BlockUsage, SyncResult
 
 logger = logging.getLogger("claude-telemetry")
@@ -36,9 +37,12 @@ def sync_daily_usage(
 
     last_sync = None if force else get_last_sync("daily_usage")
 
+    # Same local-date cutoff as the collector's --since: last_sync[:10] is the UTC
+    # date, which behind UTC is already the next local day (that day was then lost).
+    cutoff = since_from_last_sync(last_sync)
     rows = []
     for record in records:
-        if last_sync and record.date < last_sync[:10]:
+        if cutoff and record.date < cutoff:
             continue
         rows.append({
             "machine_id": machine_id,
@@ -53,12 +57,18 @@ def sync_daily_usage(
             "cost_usd": record.cost_usd,
         })
 
-    # Deduplicate by (machine_id, date, project, model) keeping highest cost
+    # Several project folders can map to one project name (every paperclip-instances
+    # folder is "Paperclip"): add them up. Keeping only the biggest row undercounted.
+    summed = ("input_tokens", "output_tokens", "cache_creation_tokens",
+              "cache_read_tokens", "total_tokens", "cost_usd")
     seen: dict[tuple[str, str, str, str], dict] = {}
     for row in rows:
         key = (row["machine_id"], row["date"], row["project"], row["model"])
-        if key not in seen or row.get("cost_usd", 0) > seen[key].get("cost_usd", 0):
-            seen[key] = row
+        if key in seen:
+            for field in summed:
+                seen[key][field] = (seen[key][field] or 0) + (row[field] or 0)
+        else:
+            seen[key] = dict(row)
     rows = list(seen.values())
 
     if rows:

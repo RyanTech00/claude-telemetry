@@ -172,7 +172,7 @@ def get_active_blocks() -> str:
         cost = float(r.get("cost_usd", 0) or 0)
         duration = r.get("duration_minutes", 0)
         tokens = int(r.get("total_tokens", 0) or 0)
-        models = ", ".join(r.get("models", []))
+        models = ", ".join(r.get("models") or [])
         lines.append(
             f"Machine: {machine_name}\n"
             f"  Started: {r.get('block_start', '?')}\n"
@@ -195,20 +195,27 @@ def get_rate_limits(machine_id: str | None = None) -> str:
     """
     client = _get_client()
 
-    query = (
-        client.table("rate_limits")
-        .select("*, machines(name)")
-        .order("timestamp", desc=True)
-        .limit(20)
-    )
-    if machine_id:
-        query = query.eq("machine_id", machine_id)
+    def latest(mid: str) -> list[dict]:
+        return (
+            client.table("rate_limits")
+            .select("*, machines(name)")
+            .eq("machine_id", mid)
+            .order("timestamp", desc=True)
+            .limit(1)
+            .execute()
+        ).data or []
 
-    result = query.execute()
-    rows = result.data or []
+    # One query per machine: the newest N rows overall can all come from one busy
+    # machine and hide the others.
+    if machine_id:
+        machine_ids = [machine_id]
+    else:
+        machines = client.table("machines").select("id").eq("is_active", True).execute().data or []
+        machine_ids = [m["id"] for m in machines]
+    rows = [r for mid in machine_ids for r in latest(mid)]
 
     if not rows:
-        return "No rate limit data available. Run "cc-telemetry setup-statusline" so Claude Code reports your limits."
+        return 'No rate limit data available. Run "cc-telemetry setup-statusline" so Claude Code reports your limits.'
 
     # Group by machine, show latest per machine
     seen: dict[str, dict] = {}

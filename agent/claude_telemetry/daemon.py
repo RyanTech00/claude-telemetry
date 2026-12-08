@@ -71,7 +71,7 @@ def _run_sync_cycle(config: dict[str, Any], interval_minutes: int | None = None)
     since = None
     last = config.get("last_sync", {}).get("daily_usage")
     if last:
-        since = last[:10].replace("-", "")
+        since = (since_from_last_sync(last) or "").replace("-", "") or None  # local date, 1 day margin
     daily = collect_daily_usage(since=since)
     r = sync_daily_usage(daily, machine_id, client)
     results["daily_usage"] = r.records_upserted
@@ -205,12 +205,18 @@ def _wait(seconds: float, should_stop: Any, interval_minutes: int, verbose: bool
 
     end = time.monotonic() + seconds
     while not should_stop():
-        if check_and_update(load_config()):
-            logger.info("Restarting on the new version...")
-            restart_daemon(interval_minutes, verbose)
-            return
-        if watcher is not None:
-            watcher.tick(load_config())
+        try:
+            cfg = load_config()
+        except (OSError, ValueError) as e:  # missing or unreadable for a moment
+            logger.warning("Could not read config, retrying in a minute: %s", e)
+            cfg = None
+        if cfg is not None:
+            if check_and_update(cfg):
+                logger.info("Restarting on the new version...")
+                restart_daemon(interval_minutes, verbose)
+                return
+            if watcher is not None:
+                watcher.tick(cfg)
         left = end - time.monotonic()
         if left <= 0:
             return
