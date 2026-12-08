@@ -1,3 +1,5 @@
+import { readParams } from "../_shared/params";
+
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
@@ -5,11 +7,9 @@ interface Env {
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);
-  const start_date = url.searchParams.get("start_date");
-  const end_date = url.searchParams.get("end_date");
-  const machine_id = url.searchParams.get("machine_id");
-  const project = url.searchParams.get("project");
-  const model = url.searchParams.get("model");
+  const p = readParams(url, { start_date: "date", end_date: "date", machine_id: "uuid", project: "text", model: "text" });
+  if (p instanceof Response) return p;
+  const { start_date, end_date, machine_id, project, model } = p;
 
   const filters: string[] = [];
   if (start_date) filters.push(`date=gte.${start_date}`);

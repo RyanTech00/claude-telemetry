@@ -154,6 +154,20 @@ check("agent_updates: one open request per machine and version, versions must lo
 check("schema_migrations: row level security on, no access for anon/authenticated",
   (await q(db, "select relrowsecurity from pg_class where relname='schema_migrations'")) === "t" &&
   (await q(db, "select has_table_privilege('anon','public.schema_migrations','select') or has_table_privilege('authenticated','public.schema_migrations','select')")) === "f");
+check("010: every public table has row level security on",
+  (await q(db, "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname=$$public$$ and c.relkind=$$r$$ and not c.relrowsecurity")) === "0");
+check("010: anon and authenticated have no rights on any table, sequence or function",
+  (await q(db, "select count(*) from information_schema.role_table_grants where table_schema=$$public$$ and grantee in ($$anon$$,$$authenticated$$,$$PUBLIC$$)")) === "0" &&
+  (await q(db, "select count(*) from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname=$$public$$ and c.relkind=$$S$$ and (has_sequence_privilege($$anon$$, c.oid, $$usage$$) or has_sequence_privilege($$authenticated$$, c.oid, $$usage$$))")) === "0" &&
+  (await q(db, "select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname=$$public$$ and (has_function_privilege($$anon$$, p.oid, $$execute$$) or has_function_privilege($$authenticated$$, p.oid, $$execute$$))")) === "0");
+check("010: a table created later gets no rights for anon either (default privileges)", await (async () => {
+  await q(db, "create table public.later_table (id int)");
+  const v = await q(db, "select has_table_privilege($$anon$$,$$public.later_table$$,$$select$$)");
+  await q(db, "drop table public.later_table");
+  return v === "f";
+})());
+check("010: notification_history can no longer be written with the anon key",
+  (await q(db, "select count(*) from pg_policies where schemaname=$$public$$ and policyname in ($$Service can insert notifications$$,$$Users insert own preferences$$,$$Users update own preferences$$)")) === "0");
 s = await get();
 check("then: up to date", s.data.current === latest && s.data.pending.length === 0 && s.data.tracked === true);
 mgmtCalls = [];

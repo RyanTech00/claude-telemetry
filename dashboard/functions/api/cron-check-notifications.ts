@@ -33,6 +33,7 @@ import { sendTelegramMessage, sendWebhook, toTelegram, zoneOf, dayIn, type Alert
 import { alreadySent, deliver, resolveDue, type Target } from "../_shared/alertDelivery";
 import { budgetAlerts, limitAlerts, subscriptionAlerts } from "../_shared/alerts";
 import { latestLimits } from "../_shared/telegramCommands";
+import { sameSecret } from "../_shared/supabase";
 
 export { RESET_TIP } from "../_shared/alerts";
 
@@ -267,15 +268,21 @@ export async function runChecks(env: Env, origin: string): Promise<ChecksResult>
   return { ok: true, users_checked: users.length, notifications_sent: totalSent, retention };
 }
 
+/**
+ * For an external scheduler. Off unless CRON_SECRET is set (agents 0.5.1 or
+ * newer run the checks through /api/agent-check instead).
+ */
 export const onRequestPost: PagesFunction<Env> = async (context) => {
-  if (context.env.CRON_SECRET) {
-    if (context.request.headers.get("X-Cron-Secret") !== context.env.CRON_SECRET) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { "Content-Type": "application/json" },
-      });
-    }
+  const secret = context.env.CRON_SECRET || "";
+  const given = context.request.headers.get("X-Cron-Secret") || "";
+  if (secret.length < 16 || !sameSecret(given, secret)) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+    });
   }
   const result = await runChecks(context.env, new URL(context.request.url).origin);
-  return new Response(JSON.stringify(result), { headers: { "Content-Type": "application/json" } });
+  return new Response(JSON.stringify({ ok: result.ok, notifications_sent: result.notifications_sent }), {
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
+  });
 };

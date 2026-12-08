@@ -7,9 +7,9 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
   const url = new URL(context.request.url);
   const id = url.searchParams.get("id");
 
-  if (!id) {
+  if (!id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     return new Response(
-      JSON.stringify({ error: "id query parameter is required" }),
+      JSON.stringify({ error: "A valid machine id is required" }),
       { status: 400, headers: { "Content-Type": "application/json" } },
     );
   }
@@ -48,9 +48,8 @@ export const onRequestDelete: PagesFunction<Env> = async (context) => {
   );
 
   if (!deleteResponse.ok) {
-    const err = await deleteResponse.text();
     return new Response(
-      JSON.stringify({ error: `Failed to delete machine: ${err}` }),
+      JSON.stringify({ error: `Failed to delete machine (database error ${deleteResponse.status})` }),
       { status: 500, headers: { "Content-Type": "application/json" } },
     );
   }

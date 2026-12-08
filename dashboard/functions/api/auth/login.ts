@@ -1,3 +1,5 @@
+import { allowedEmails } from "../../_shared/supabase";
+
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
@@ -16,15 +18,15 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
 
   const email = body.email.trim().toLowerCase();
 
-  // Check if email is authorized
-  const rawAllowed = context.env.ALLOWED_EMAILS || "";
-  const allowedEmails = rawAllowed
-    .split(",")
-    .map((e) => e.trim().toLowerCase().replace(/["\r\n]/g, ""))
-    .filter(Boolean);
-
-
-  if (allowedEmails.length > 0 && !allowedEmails.includes(email)) {
+  // Only allowed emails get a link (and a Supabase account). No list: nobody.
+  const allowed = allowedEmails(context.env);
+  if (allowed.length === 0) {
+    return new Response(
+      JSON.stringify({ error: "This dashboard has no ALLOWED_EMAILS set yet (see the README)." }),
+      { status: 503, headers: { "Content-Type": "application/json" } },
+    );
+  }
+  if (!allowed.includes(email)) {
     return new Response(
       JSON.stringify({ error: "Unauthorized email" }),
       { status: 403, headers: { "Content-Type": "application/json" } },
@@ -51,10 +53,9 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   );
 
   if (!response.ok) {
-    const err = await response.text();
     return new Response(
-      JSON.stringify({ error: `Auth failed: ${err}` }),
-      { status: response.status, headers: { "Content-Type": "application/json" } },
+      JSON.stringify({ error: "Couldn't send the sign-in link. Try again in a minute." }),
+      { status: response.status === 429 ? 429 : 502, headers: { "Content-Type": "application/json" } },
     );
   }
 

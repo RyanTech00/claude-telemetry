@@ -78,8 +78,8 @@ globalThis.fetch = async (input, init = {}) => {
   if (path === "rpc/get_project_costs") return json([]);
   throw new Error("unexpected " + url);
 };
-const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret" };
-const run = async (secret = "s3cret") => {
+const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret-0123456789" };
+const run = async (secret = "s3cret-0123456789") => {
   const r = await cron.onRequestPost({ request: new Request("https://app.test/api/cron-check-notifications", { method: "POST", headers: { "X-Cron-Secret": secret } }), env });
   return { status: r.status, data: await r.json() };
 };

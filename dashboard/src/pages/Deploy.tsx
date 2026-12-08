@@ -32,13 +32,18 @@ function getCommands(
 ): CommandStep[] {
   const isWin = os === "windows";
 
+  // The key goes in an environment variable, not on the command line, where
+  // other programs on the machine could see it.
   const setupCmd = isWin
-    ? `cc-telemetry setup --non-interactive --name "${machineName}" --supabase-url "${config.supabase_url}" --supabase-key "PASTE_YOUR_KEY_HERE" --machine-id "${config.machine_id}"`
+    ? [
+        `$env:CC_TELEMETRY_SUPABASE_KEY = "PASTE_YOUR_KEY_HERE"`,
+        `cc-telemetry setup --non-interactive --name "${machineName}" --supabase-url "${config.supabase_url}" --machine-id "${config.machine_id}"`,
+        `Remove-Item Env:CC_TELEMETRY_SUPABASE_KEY`,
+      ].join("\n")
     : [
-        `cc-telemetry setup --non-interactive \\`,
+        `CC_TELEMETRY_SUPABASE_KEY="PASTE_YOUR_KEY_HERE" cc-telemetry setup --non-interactive \\`,
         `  --name "${machineName}" \\`,
         `  --supabase-url "${config.supabase_url}" \\`,
-        `  --supabase-key "PASTE_YOUR_KEY_HERE" \\`,
         `  --machine-id "${config.machine_id}"`,
       ].join("\n");
 

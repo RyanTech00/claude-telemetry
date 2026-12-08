@@ -1,5 +1,5 @@
 -- 010: settings the dashboard and the agents share; alerts that replace
--- each other; sync_log locked down.
+-- each other; the database closed to the public API keys.
 --
 -- Alerts, release notices and the daily retention run used to need an
 -- external scheduler calling /api/cron-check-notifications every 15 minutes.
@@ -42,3 +42,45 @@ ALTER TABLE notification_history ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMPT
 CREATE INDEX IF NOT EXISTS idx_notif_open
     ON notification_history(user_id, channel, thread)
     WHERE resolved_at IS NULL AND message_ref IS NOT NULL;
+
+-- ---------------------------------------------------------------------------
+-- Closed to the public keys (security review, 0.5.1)
+--
+-- Supabase serves every table and function in `public` to anyone holding the
+-- project's anon key, and to any signed-in Supabase user, limited only by RLS
+-- and grants. Nothing in Claude Telemetry uses those keys against the database:
+-- the dashboard functions and the agents use the service key. So:
+--   - "Service can insert notifications" let anyone (anon included) insert
+--     notification_history rows: fill the database, silence a user's alerts, or
+--     make their bot edit or delete messages (message_ref, 010). Dropped.
+--   - user_preferences could be written directly by its owner, skipping the
+--     dashboard's checks (webhook URL, Telegram setup). Dropped.
+--   - anon and authenticated lose every grant on tables, sequences and functions,
+--     now and for objects created later, so a table or function added without
+--     RLS (as sync_log was) is still closed.
+-- The read policies stay (harmless without grants). Safe to run more than once.
+-- ---------------------------------------------------------------------------
+DROP POLICY IF EXISTS "Service can insert notifications" ON notification_history;
+DROP POLICY IF EXISTS "Users insert own preferences" ON user_preferences;
+DROP POLICY IF EXISTS "Users update own preferences" ON user_preferences;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon, authenticated;
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO service_role;
+
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO service_role;
+
+-- Advisor lint "function_search_path_mutable" (their EXECUTE is revoked anyway).
+DO $$
+BEGIN
+    IF to_regprocedure('get_usage_summary(date, date, uuid)') IS NOT NULL THEN
+        ALTER FUNCTION get_usage_summary(date, date, uuid) SET search_path = public;
+    END IF;
+    IF to_regprocedure('get_effort_breakdown(date, date, uuid)') IS NOT NULL THEN
+        ALTER FUNCTION get_effort_breakdown(date, date, uuid) SET search_path = public;
+    END IF;
+END $$;

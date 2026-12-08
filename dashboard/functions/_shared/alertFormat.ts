@@ -173,18 +173,29 @@ const MAX_WAIT_S = 5;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** HTTPS only, no credentials in the URL. */
+/**
+ * A name on the public internet: not an IP address, localhost or a local-only
+ * name, so a webhook can't be pointed at something inside a network.
+ */
+function publicHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, "");
+  if (!h.includes(".") || h.startsWith("[")) return false; // single label, or IPv6
+  if (/^[\d.]+$/.test(h) || /^0x/i.test(h)) return false; // IPv4 in any spelling
+  return !/(^|\.)(localhost|local|internal|intranet|lan|home|corp|localdomain|home\.arpa)$/.test(h);
+}
+
 export function validWebhookUrl(url: unknown): url is string {
   if (typeof url !== "string" || url.length > 2000) return false;
   try {
     const u = new URL(url);
-    return u.protocol === "https:" && !u.username && !u.password;
+    return u.protocol === "https:" && !u.username && !u.password && publicHost(u.hostname);
   } catch {
     return false;
   }
 }
 
 export async function sendWebhook(url: string, alert: Alert, dashboardUrl: string | null): Promise<SendResult> {
-  if (!validWebhookUrl(url)) return { ok: false, gone: true, error: "The webhook URL must start with https://." };
+  if (!validWebhookUrl(url)) return { ok: false, gone: true, error: "The webhook URL must be a public https:// address." };
   const body = JSON.stringify(webhookPayload(url, alert, dashboardUrl));
   const discord = webhookKind(url) === "discord";
   // ?wait=true makes Discord answer with the message, whose id lets us replace it later.
@@ -192,7 +203,8 @@ export async function sendWebhook(url: string, alert: Alert, dashboardUrl: strin
   for (let attempt = 0; attempt < 2; attempt++) {
     let res: Response;
     try {
-      res = await fetch(target, { method: "POST", headers: { "Content-Type": "application/json" }, body });
+      // No redirects: the URL that was checked is the only one we call.
+      res = await fetch(target, { method: "POST", headers: { "Content-Type": "application/json" }, body, redirect: "manual" });
     } catch {
       return { ok: false, error: "Couldn't reach the webhook." };
     }
@@ -292,7 +304,7 @@ function webhookMessageUrl(url: string, ref: string): string | null {
 
 async function call(url: string, init: RequestInit): Promise<boolean> {
   try {
-    return (await fetch(url, init)).ok;
+    return (await fetch(url, { ...init, redirect: "manual" })).ok;
   } catch {
     return false;
   }

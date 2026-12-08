@@ -13,9 +13,11 @@
  * only a hash of the code is stored; it expires after 5 minutes and allows 5
  * attempts. Each attempt is claimed with a conditional update, so guesses sent
  * in parallel cannot get past that limit. A new code can be asked for every 30
- * seconds, and at most 5 times an hour (25 guesses an hour at most, each code
- * also showing up in your Telegram).
+ * seconds, at most 5 times an hour and 10 times a day (50 guesses a day at most,
+ * each code also showing up in your Telegram).
  */
+
+import { allowedEmails } from "../../_shared/supabase";
 
 interface Env {
   SUPABASE_URL: string;
@@ -46,6 +48,9 @@ const RESEND_MS = 30 * 1000;
 const MAX_ATTEMPTS = 5;
 const HOUR_MS = 60 * 60 * 1000;
 const MAX_SENDS_PER_HOUR = 5;
+const DAY_MS = 24 * HOUR_MS;
+// 10 codes a day, 5 guesses each: a stranger guessing a 6-digit code has no real chance.
+const MAX_SENDS_PER_DAY = 10;
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
@@ -63,13 +68,9 @@ function sb(env: Env, path: string, init: RequestInit = {}): Promise<Response> {
   });
 }
 
+// Same rule as /api/auth/login: only listed emails, and no list means nobody.
 function isAllowed(env: Env, email: string): boolean {
-  const allowed = (env.ALLOWED_EMAILS || "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase().replace(/["\r\n]/g, ""))
-    .filter(Boolean);
-  // Same rule as /api/auth/login: an empty list allows any email.
-  return allowed.length === 0 || allowed.includes(email);
+  return allowedEmails(env).includes(email);
 }
 
 async function findUserId(env: Env, email: string): Promise<string | null> {
@@ -208,18 +209,23 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const wait = Math.ceil((RESEND_MS - (now - cfg.login.sent_at)) / 1000);
       return json({ error: `Wait ${wait}s before asking for a new code.`, retry_in: wait }, 429);
     }
-    const recent = (cfg.login_sends ?? []).filter((t) => now - t < HOUR_MS);
+    const today = (cfg.login_sends ?? []).filter((t) => typeof t === "number" && now - t < DAY_MS);
+    if (today.length >= MAX_SENDS_PER_DAY) {
+      const wait = Math.ceil((DAY_MS - (now - Math.min(...today))) / 1000);
+      return json({ error: "Too many codes today. Use the email link, or try again tomorrow.", retry_in: wait }, 429);
+    }
+    const recent = today.filter((t) => now - t < HOUR_MS);
     if (recent.length >= MAX_SENDS_PER_HOUR) {
       const wait = Math.ceil((HOUR_MS - (now - Math.min(...recent))) / 1000);
       return json({ error: "Too many codes this hour. Try again later, or use the email link.", retry_in: wait }, 429);
     }
     const code = sixDigits();
     const login: LoginState = { hash: await codeHash(env, userId, code), expires_at: now + CODE_TTL_MS, sent_at: now, attempts: 0 };
-    if (!(await saveTelegram(env, userId, { ...cfg, login, login_sends: [...recent, now] }))) {
+    if (!(await saveTelegram(env, userId, { ...cfg, login, login_sends: [...today, now] }))) {
       return json({ error: "Could not start sign-in." }, 500);
     }
     if (!(await sendCode(cfg, code))) {
-      await saveTelegram(env, userId, { ...cfg, login: null, login_sends: recent });
+      await saveTelegram(env, userId, { ...cfg, login: null, login_sends: today });
       return json({ error: "Telegram did not accept the message. Did you block the bot?" }, 502);
     }
     return json({ sent: true, bot_username: cfg.bot_username ?? null, expires_in: CODE_TTL_MS / 1000 });

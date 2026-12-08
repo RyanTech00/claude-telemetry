@@ -175,7 +175,7 @@ globalThis.fetch = async (input, init = {}) => {
   return json({ code: "PGRST205", message: "not in this fake" }, 404);
 };
 
-const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret" };
+const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc", CRON_SECRET: "s3cret-0123456789", ALLOWED_EMAILS: "me@example.com" };
 const call = async (handler, url, { method = "GET", body, session = "good-session", headers = {}, envOver = {} } = {}) => {
   const h = { ...headers };
   if (session) h.Authorization = `Bearer ${session}`;
@@ -285,7 +285,7 @@ check("versions: GitHub unreachable → 502, nothing sent", (await call(versions
 w.release = { ...RELEASE_JSON };
 
 // ---------------------------------------------------------------- cron
-const runCron = () => call(cron.onRequestPost, `${ORIGIN}/api/cron-check-notifications`, { method: "POST", session: null, headers: { "X-Cron-Secret": "s3cret" } });
+const runCron = () => call(cron.onRequestPost, `${ORIGIN}/api/cron-check-notifications`, { method: "POST", session: null, headers: { "X-Cron-Secret": "s3cret-0123456789" } });
 const releaseSends = () => tgCalls("sendMessage").filter((c) => c.body.text.includes("is out"));
 w.tg = []; w.history = [];
 r = await runCron();
