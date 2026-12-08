@@ -93,6 +93,8 @@ npx wrangler pages secret put ALLOWED_EMAILS       # e.g. "you@email.com,friend@
 npx wrangler pages secret put CRON_SECRET          # random string for webhook cron auth
 # Optional, for forks: follow your own releases (default RyanTech00/claude-telemetry)
 # npx wrangler pages secret put GITHUB_REPO        # e.g. "you/claude-telemetry"
+# Optional: a GitHub token with no scopes, so release checks never hit the anonymous API limit
+# npx wrangler pages secret put GITHUB_TOKEN
 npm run build
 npx wrangler pages deploy dist
 ```

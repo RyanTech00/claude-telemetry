@@ -110,7 +110,14 @@ globalThis.fetch = async (input, init = {}) => {
   const body = init.body ? JSON.parse(init.body) : undefined;
   const json = (d, status = 200) => new Response(JSON.stringify(d), { status });
 
-  if (url.hostname === "api.github.com") return w.release ? json(w.release) : json({ message: "Not Found" }, 404);
+  if (url.hostname === "api.github.com") {
+    w.githubAuth = new Headers(init.headers).get("Authorization");
+    if (w.apiLimited) return json({ message: "API rate limit exceeded" }, 403);
+    return w.release ? json(w.release) : json({ message: "Not Found" }, 404);
+  }
+  if (url.hostname === "github.com" && url.pathname.endsWith("/releases.atom")) {
+    return w.atom ? new Response(w.atom, { status: 200 }) : new Response("Not Found", { status: 404 });
+  }
 
   if (url.hostname === "api.telegram.org") {
     const [, bot, m] = /^\/bot([^/]+)\/(\w+)$/.exec(url.pathname);
@@ -304,6 +311,32 @@ const OTHER_BOT = "777777:" + "C".repeat(35);
 w.webhooks[OTHER_BOT] = "https://someone-else.example/hook";
 r = await call(telegram.onRequestPost, `${ORIGIN}/api/telegram`, { method: "POST", body: { action: "connect", token: OTHER_BOT } });
 check("connect: a bot with someone else's webhook is left alone", r.status === 400 && w.webhooks[OTHER_BOT] === "https://someone-else.example/hook" && cfg().bot_token === NEW_BOT);
+
+// ---------------------------------------------------------------- GitHub API rate limited → releases feed
+const esc = (h) => h.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+w.atom = `<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">
+  <entry><updated>2026-12-09T10:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/RyanTech00/claude-telemetry/releases/tag/v0.6.0-rc.1"/>
+    <title>v0.6.0-rc.1</title><content type="html">${esc("<p>rc</p>")}</content></entry>
+  <entry><updated>2026-12-08T12:17:39Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/RyanTech00/claude-telemetry/releases/tag/v0.5.0"/>
+    <title>v0.5.0 — Native agent &amp; more</title>
+    <content type="html">${esc("<h2>Highlights</h2><ul><li><strong>Native agent.</strong> One small binary</li><li>Uses <code>cargo</code> &amp; pip</li></ul><h2>Other</h2><ul><li>ignored</li></ul>")}</content></entry>
+</feed>`;
+w.apiLimited = true;
+let latest = await rel.latestRelease({});
+check("latest release: API rate-limited → read from the releases feed, pre-releases skipped",
+  latest?.version === "0.5.0" && latest.name === "v0.5.0 — Native agent & more" &&
+  latest.url === "https://github.com/RyanTech00/claude-telemetry/releases/tag/v0.5.0" && latest.published_at === "2026-12-08T12:17:39Z");
+check("... with the notes kept as headings and list items for Telegram",
+  JSON.stringify(rel.highlights(latest.body)) === JSON.stringify(["Native agent", "Uses <code>cargo</code> &amp; pip"]));
+w.atom = null;
+check("latest release: API and feed both down → null", (await rel.latestRelease({})) === null);
+w.apiLimited = false;
+await rel.latestRelease({ GITHUB_TOKEN: " ghp_test " });
+check("latest release: an optional GITHUB_TOKEN is sent to the API", w.githubAuth === "Bearer ghp_test");
+await rel.latestRelease({});
+check("... and nothing is sent without one", w.githubAuth === null);
 
 // ---------------------------------------------------------------- one version everywhere
 const dash = JSON.parse(readFileSync(`${repo}/dashboard/package.json`, "utf8")).version;
