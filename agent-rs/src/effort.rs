@@ -654,14 +654,22 @@ mod tests {
                     .replace('\\', "/")
             })
             .collect();
+        // Folders come in directory order, as with os.scandir: by name on
+        // NTFS and APFS, unsorted on ext4.
+        let top: Vec<String> = entries(&p)
+            .iter()
+            .map(|e| format!("{}/s.jsonl", e.file_name().to_string_lossy()))
+            .collect();
         assert_eq!(
             order,
             [
-                "C--Users-TestUser-Documents-a/s.jsonl",
-                "C--Users-TestUser-Documents-b/s.jsonl",
+                top[0].as_str(),
+                top[1].as_str(),
                 "C--Users-TestUser-Documents-a/s/subagents/x.jsonl",
             ]
         );
+        #[cfg(windows)]
+        assert_eq!(top[0], "C--Users-TestUser-Documents-a/s.jsonl");
         let r = collect(&d.0, None);
         assert_eq!(r.len(), 1);
         assert_eq!((r[0].project.as_str(), r[0].output_tokens), ("a", 2));
