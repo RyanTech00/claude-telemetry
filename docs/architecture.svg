@@ -46,17 +46,17 @@
   <text class="label" x="72" y="276">PC N — ...</text>
 
   <!-- Tech tags -->
-  <rect x="40" y="310" width="62" height="22" rx="11" fill="#1f3a1f" stroke="#238636" stroke-width="0.5"/>
-  <text x="71" y="325" text-anchor="middle" font-size="10" fill="#3fb950">ccusage</text>
+  <rect x="40" y="310" width="78" height="22" rx="11" fill="#1f3a1f" stroke="#238636" stroke-width="0.5"/>
+  <text x="79" y="325" text-anchor="middle" font-size="10" fill="#3fb950">native agent</text>
 
-  <rect x="112" y="310" width="68" height="22" rx="11" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text x="146" y="325" text-anchor="middle" font-size="10" fill="#58a6ff">auto-sync</text>
+  <rect x="126" y="310" width="54" height="22" rx="11" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text x="153" y="325" text-anchor="middle" font-size="10" fill="#58a6ff">hooks</text>
 
-  <rect x="190" y="310" width="60" height="22" rx="11" fill="#272230" stroke="#8957e5" stroke-width="0.5"/>
-  <text x="220" y="325" text-anchor="middle" font-size="10" fill="#bc8cff">daemon</text>
+  <rect x="188" y="310" width="62" height="22" rx="11" fill="#272230" stroke="#8957e5" stroke-width="0.5"/>
+  <text x="219" y="325" text-anchor="middle" font-size="10" fill="#bc8cff">daemon</text>
 
-  <text class="tag" x="40" y="356">~/.claude/projects/*.jsonl</text>
-  <text class="tag" x="40" y="370">Sync every 15 min</text>
+  <text class="tag" x="40" y="356">Reads ~/.claude/projects/*.jsonl</text>
+  <text class="tag" x="40" y="370">Sync after each answer · daemon as backup</text>
 
   <!-- ═══════════ SUPABASE SECTION ═══════════ -->
   <rect x="320" y="20" width="200" height="360" rx="16" stroke="#30363d" stroke-width="1" fill="#0d1117" fill-opacity="0.6"/>
@@ -64,17 +64,26 @@
   <text class="sub" x="340" y="68">PostgreSQL (free tier)</text>
 
   <!-- Tables -->
-  <rect x="340" y="88" width="160" height="36" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="label" x="420" y="111" text-anchor="middle">daily_usage</text>
-
-  <rect x="340" y="134" width="160" height="36" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="label" x="420" y="157" text-anchor="middle">sessions</text>
-
-  <rect x="340" y="180" width="160" height="36" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="label" x="420" y="203" text-anchor="middle">machines</text>
-
-  <rect x="340" y="226" width="160" height="36" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
-  <text class="label" x="420" y="249" text-anchor="middle">rate_limits</text>
+  <rect x="340" y="88" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="378" y="106" text-anchor="middle">daily_usage</text>
+  <rect x="424" y="88" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="462" y="106" text-anchor="middle">sessions</text>
+  <rect x="340" y="124" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="378" y="142" text-anchor="middle">blocks</text>
+  <rect x="424" y="124" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="462" y="142" text-anchor="middle">effort_usage</text>
+  <rect x="340" y="160" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="378" y="178" text-anchor="middle">rate_limits</text>
+  <rect x="424" y="160" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="462" y="178" text-anchor="middle">stats_extra</text>
+  <rect x="340" y="196" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="378" y="214" text-anchor="middle">machines</text>
+  <rect x="424" y="196" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="462" y="214" text-anchor="middle">sync_log</text>
+  <rect x="340" y="232" width="76" height="28" rx="6" fill="#1c2a3a" stroke="#1f6feb" stroke-width="0.5"/>
+  <text class="sub" x="378" y="250" text-anchor="middle">users</text>
+  <rect x="424" y="232" width="76" height="28" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="462" y="250" text-anchor="middle">+5 more</text>
 
   <!-- Supabase tech tags -->
   <rect x="340" y="280" width="40" height="22" rx="11" fill="#1f3a1f" stroke="#238636" stroke-width="0.5"/>
@@ -105,24 +114,29 @@
   <text class="label" x="695" y="182" text-anchor="middle">React Dashboard</text>
   <text class="sub" x="695" y="198" text-anchor="middle">Recharts + Tailwind</text>
 
-  <!-- Features -->
-  <rect x="590" y="230" width="100" height="28" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="640" y="249" text-anchor="middle">Overview</text>
-
-  <rect x="700" y="230" width="100" height="28" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="750" y="249" text-anchor="middle">Projects</text>
-
-  <rect x="590" y="266" width="100" height="28" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="640" y="285" text-anchor="middle">Models</text>
-
-  <rect x="700" y="266" width="100" height="28" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="750" y="285" text-anchor="middle">Insights</text>
-
-  <rect x="590" y="302" width="100" height="28" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="640" y="321" text-anchor="middle">Machines</text>
-
-  <rect x="700" y="302" width="100" height="28" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text class="sub" x="750" y="321" text-anchor="middle">Deploy</text>
+  <!-- Pages -->
+  <rect x="590" y="226" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="623" y="242" text-anchor="middle">Overview</text>
+  <rect x="662" y="226" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="695" y="242" text-anchor="middle">Daily</text>
+  <rect x="734" y="226" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="767" y="242" text-anchor="middle">Sessions</text>
+  <rect x="590" y="255" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="623" y="271" text-anchor="middle">Projects</text>
+  <rect x="662" y="255" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="695" y="271" text-anchor="middle">Models</text>
+  <rect x="734" y="255" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="767" y="271" text-anchor="middle">Blocks</text>
+  <rect x="590" y="284" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="623" y="300" text-anchor="middle">Limits</text>
+  <rect x="662" y="284" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="695" y="300" text-anchor="middle">Insights</text>
+  <rect x="734" y="284" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="767" y="300" text-anchor="middle">Machines</text>
+  <rect x="590" y="313" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="623" y="329" text-anchor="middle">Deploy</text>
+  <rect x="662" y="313" width="66" height="24" rx="6" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
+  <text class="sub" x="695" y="329" text-anchor="middle">Settings</text>
 
   <!-- Cloudflare tech tags -->
   <rect x="590" y="346" width="90" height="22" rx="11" fill="#2a1a1a" stroke="#f85149" stroke-width="0.5"/>
@@ -147,5 +161,5 @@
 
   <!-- ═══════════ BOTTOM BAR ═══════════ -->
   <rect x="20" y="400" width="800" height="30" rx="8" fill="#161b22" stroke="#21262d" stroke-width="0.5"/>
-  <text x="420" y="420" text-anchor="middle" font-size="11" fill="#8b949e">Agent syncs JSONL data via ccusage  ·  Worker proxies with server-side secrets  ·  Dashboard shows aggregated multi-PC analytics</text>
+  <text x="420" y="420" text-anchor="middle" font-size="11" fill="#8b949e">Agent reads and prices the JSONL logs itself  ·  Worker proxies with server-side secrets  ·  Dashboard shows aggregated multi-PC analytics</text>
 </svg>

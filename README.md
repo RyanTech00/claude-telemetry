@@ -23,9 +23,9 @@
 
 CLI tools like [ccusage](https://github.com/ryoppippi/ccusage) and ccost are single-machine. If you use Claude Code across multiple PCs, you have no unified view of your total spending.
 
-**claude-telemetry** solves this with an Elastic/Wazuh-style architecture: a lightweight Python agent on each PC auto-syncs usage data to a central Supabase database, and a React dashboard shows everything aggregated with filters by machine, project, model, and time period.
+**claude-telemetry** solves this with an Elastic/Wazuh-style architecture: a lightweight native agent on each PC (one ~3 MB binary, no Python or Node.js) auto-syncs usage data to a central Supabase database, and a React dashboard shows everything aggregated with filters by machine, project, model, and time period.
 
-The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing/pricing layer and focuses only on multi-PC aggregation and centralized sync.
+The agent reads Claude Code's JSONL logs itself and prices them with the same rules as [ccusage](https://github.com/ryoppippi/ccusage) (deduplication, LiteLLM prices, long-context and fast-mode rates), so its numbers match ccusage's without running it. It syncs after every Claude Code answer through hooks, with the daemon as a backup.
 
 ## Features
 
@@ -46,7 +46,7 @@ The agent does **no custom JSONL parsing** — it calls `ccusage` as the parsing
 - Deploy page with copy-paste agent install commands
 - Statusline auto-setup for rate limit tracking
 - Export data as CSV/JSON
-- Uses existing tools (ccusage) — no custom JSONL parsing
+- **Native agent** — one small binary per OS that reads and prices the logs itself, with the same results as ccusage
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
 - **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
