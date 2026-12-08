@@ -2,7 +2,9 @@
  * What each alert says, from the data the checks read. No I/O here.
  *
  * Every alert has a type that names exactly one event, and each goes out once
- * per channel:
+ * per channel. Its thread (the type without the level or reminder) groups the
+ * alerts that replace each other in the chat, and `resolve` says when and how
+ * the message is marked as over:
  *   rate_limit_<window>_<reset>_<90|100>  once per limit window and level
  *   project_budget_<project>_<YYYY-MM>_<90|100>  once per project, month and level
  *   subscription_renews_<date>_<3d|1d>  once per renewal and reminder
@@ -12,7 +14,7 @@
 
 import type { RateLimitView } from "../../src/lib/rateLimits";
 import { nextRenewal, subscriptionProblem, untilLabel, type Subscription } from "../../src/lib/subscription";
-import { agoLabel, dayIn, money, whenLabel, type Alert } from "./alertFormat";
+import { agoLabel, dateTimeLabel, dayIn, money, whenLabel, type Alert } from "./alertFormat";
 
 /**
  * Claude sometimes gives free limit resets. Whether you have one is only shown
@@ -69,6 +71,8 @@ export function limitAlerts(view: RateLimitView, tz: string, now = new Date()): 
       tip: RESET_TIP,
       link: { path: "/limits", label: "Open Limits" },
       mutable: true,
+      thread: `rate_limit_${w.key}_${windowId}`,
+      ...(w.resetsAt ? { resolve: { at: w.resetsAt, text: `The ${w.name.toLowerCase()} reset on ${dateTimeLabel(w.resetsAt, tz)}.` } } : {}),
     });
   }
   return alerts;
@@ -108,6 +112,9 @@ export function budgetAlerts(spend: MonthSpend[], budgets: Record<string, number
       ],
       link: { path: "/projects", label: "Open Projects" },
       mutable: true,
+      thread: `project_budget_${project}_${month}`,
+      // Midnight UTC on the 1st: close enough to the user's own midnight for "the month is over".
+      resolve: { at: new Date(Date.UTC(y, m, 1)), text: `${monthName} is over: the budget starts again for the new month.` },
     });
   }
   return alerts;
@@ -129,6 +136,8 @@ export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date
       ],
       link: { path: "https://claude.ai/settings/billing", label: "Open billing on claude.ai" },
       mutable: true,
+      // Today's reminder replaces yesterday's.
+      thread: "subscription_problem",
     }];
   }
 
@@ -151,6 +160,9 @@ export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date
     ],
     link: { path: "https://claude.ai/settings/billing", label: "Manage on claude.ai" },
     mutable: true,
+    // The day-before reminder replaces the 3-day one.
+    thread: `subscription_renews_${renewal.toISOString().slice(0, 10)}`,
+    resolve: { at: renewal, text: `The renewal date has passed (${on}, estimated).` },
   }];
 }
 
@@ -167,5 +179,7 @@ export function testAlert(channel: string, tz: string, now = new Date()): Alert 
       { name: "Resets", value: resets },
     ],
     link: { path: "/settings", label: "Open Settings" },
+    // Each test replaces the last one.
+    thread: "test",
   };
 }

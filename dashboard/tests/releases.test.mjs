@@ -164,6 +164,7 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (path === "notification_history") {
     if (method === "POST") { w.history.push(body); return json(null, 201); }
+    if (!p.get("type")) return json([]); // replacing earlier messages: covered in notifications.test.mjs
     const type = p.get("type").slice(3);
     const channel = p.get("channel")?.slice(3);
     return json(w.history.filter((h) => h.type === type && (!channel || h.channel === channel)));

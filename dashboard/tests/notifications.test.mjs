@@ -126,6 +126,10 @@ const reset = () => {
     summary: [],
     machines: [{ id: "m1", name: "Desktop", agent_version: "0.5.1", last_sync_at: new Date(Date.now() - 3 * 60_000).toISOString(), is_active: true }],
     history: [],
+    rowId: 0,
+    msgId: 0,
+    hookId: 0,
+    no010: false,
     tg: [], // Telegram calls
     hooks: [], // webhook posts
     hookStatus: 204,
@@ -147,11 +151,13 @@ globalThis.fetch = async (input, init = {}) => {
     const [, , m] = /^\/bot([^/]+)\/(\w+)$/.exec(url.pathname);
     w.tg.push({ method: m, body });
     if (m === "sendMessage" && w.tgFail) return json({ ok: false, ...w.tgFail }, w.tgFail.error_code);
-    return json({ ok: true, result: m === "sendMessage" ? { message_id: 7 } : true });
+    return json({ ok: true, result: m === "sendMessage" ? { message_id: ++w.msgId } : true });
   }
   if (url.hostname === "discord.com" || url.hostname === "hooks.slack.com") {
-    w.hooks.push({ url: url.href, body });
-    return new Response(null, { status: w.hookStatus });
+    w.hooks.push({ url: url.href, method, body });
+    // ?wait=true: Discord answers with the message (its id lets us edit or delete it).
+    if (w.hookStatus === 204 && method === "POST" && url.searchParams.get("wait") === "true") return json({ id: `13000000000000000${++w.hookId}` });
+    return new Response(null, { status: method === "POST" ? w.hookStatus : 204 });
   }
   if (url.pathname === "/auth/v1/user") {
     const u = w.users[(new Headers(init.headers).get("Authorization") || "").replace("Bearer ", "")];
@@ -171,9 +177,16 @@ globalThis.fetch = async (input, init = {}) => {
   if (path === "rate_limits") return json(w.limits ? [w.limits] : []);
   if (path === "machines") return json(w.machines);
   if (path === "notification_history") {
-    if (method === "POST") { w.history.push({ ...body, sent_at: new Date().toISOString() }); return json(null, 201); }
-    if (p.get("order")) return json([...w.history].reverse().filter((h) => `eq.${h.user_id}` === p.get("user_id")));
-    return json(w.history.filter((h) => `eq.${h.type}` === p.get("type") && `eq.${h.channel}` === p.get("channel")));
+    if (method === "POST") {
+      if (w.no010 && "thread" in body) return json({ code: "PGRST204", message: "Could not find the 'thread' column" }, 400);
+      w.history.push({ id: ++w.rowId, ...body, sent_at: new Date().toISOString() });
+      return json(null, 201);
+    }
+    if (w.no010 && [...p.keys()].some((k) => ["thread", "resolved_at", "message_ref", "resolve_at"].includes(k))) return json({ code: "42703" }, 400);
+    let rows = w.history.filter((h) => [...p.entries()].every(([k, v]) => ["select", "order", "limit"].includes(k) || matches(h[k], v)));
+    if (method === "PATCH") { rows.forEach((h) => Object.assign(h, body)); return new Response(null, { status: 204 }); }
+    if (p.get("order") === "sent_at.desc") rows = [...rows].reverse();
+    return json(rows);
   }
   if (path === "rpc/get_project_costs") return json(w.costs);
   if (path === "rpc/get_usage_summary") return json(w.summary);
@@ -181,6 +194,19 @@ globalThis.fetch = async (input, init = {}) => {
   if (path === "agent_updates") return json([]);
   throw new Error(`unexpected ${method} ${url}`);
 };
+
+// Enough of PostgREST's filters for these queries.
+function matches(value, f) {
+  if (f === "is.null") return value == null;
+  if (f === "not.is.null") return value != null;
+  const [op, ...rest] = f.split(".");
+  const arg = rest.join(".");
+  if (op === "eq") return String(value) === arg;
+  if (op === "neq") return String(value) !== arg;
+  if (op === "lt") return value != null && Date.parse(value) < Date.parse(arg);
+  if (op === "gte") return value != null && Date.parse(value) >= Date.parse(arg);
+  throw new Error("filter not in this fake: " + f);
+}
 
 const env = { SUPABASE_URL: "https://sb.test", SUPABASE_SERVICE_KEY: "svc" };
 const run = () => cron.runChecks(env, ORIGIN);
@@ -259,6 +285,42 @@ reset();
 prefs().notifications.webhook_url = "https://hooks.slack.com/services/T/B/x";
 await run();
 check("Slack webhooks get Slack blocks", w.hooks[0].body.blocks?.[0].type === "header");
+
+// ------------------------------------------------------------------ one message per subject
+reset();
+await run();
+const first = w.history.find((h) => h.channel === "telegram");
+const firstHook = w.history.find((h) => h.channel === "webhook");
+check("each sent alert keeps its message id and thread, and when it will be over",
+  first.message_ref === "1" && first.thread.startsWith("rate_limit_5h_") && Date.parse(first.resolve_at) > Date.now() &&
+  /^The 5-hour limit reset on /.test(first.resolved_text) && /^13\d{16,}$/.test(firstHook.message_ref) && w.hooks[0].url.endsWith("?wait=true"));
+w.limits.window_5h_percent = 100;
+await run();
+check("100% in the same window: the 90% message is deleted on Telegram, the new one rings",
+  tgCalls("deleteMessage").length === 1 && tgCalls("deleteMessage")[0].body.message_id === 1 && sends().length === 2 && first.resolved_at);
+check("... and on Discord the old message is deleted too",
+  w.hooks.some((h) => h.method === "DELETE" && h.url === `https://discord.com/api/webhooks/1/tok/messages/${firstHook.message_ref}`) && firstHook.resolved_at);
+for (const h of w.history) if (!h.resolved_at) h.resolve_at = new Date(Date.now() - 1000).toISOString();
+w.limits.window_5h_percent = 10;
+await run();
+const edit = tgCalls("editMessageText").at(-1)?.body;
+check("once the window is over: the message is edited to say so, quietly, without buttons",
+  edit?.message_id === 2 && edit.text.startsWith("✅ <s>5-hour limit reached</s>\nThe 5-hour limit reset on ") && !edit.reply_markup &&
+  tgCalls("sendMessage").length === 2);
+const patch = w.hooks.find((h) => h.method === "PATCH");
+check("... on Discord too", patch?.body.embeds[0].title === "✅ Resolved · 5-hour limit reached" && patch.url.includes("/messages/13"));
+check("... and only once", w.history.every((h) => h.resolved_at));
+await run();
+check("... later runs leave them alone", tgCalls("editMessageText").length === 1);
+
+reset();
+w.no010 = true;
+r = await run();
+check("without migration 010: alerts still go out and are recorded, just not replaced",
+  r.notifications_sent === 2 && w.history.length === 2 && !("thread" in w.history[0]));
+w.limits.window_5h_percent = 100;
+await run();
+check("... (nothing deleted)", tgCalls("deleteMessage").length === 0 && sends().length === 2);
 
 // ------------------------------------------------------------------ webhook set before 0.5.1
 reset();
@@ -349,9 +411,16 @@ r = await call(telegram.onRequestPost, "/api/telegram", { action: "test" });
 check("Telegram test: the real layout, marked as a test, no mute button",
   r.status === 200 && sends().at(-1).text.startsWith("✅ <b>Telegram alerts are working</b>") &&
   sends().at(-1).reply_markup.inline_keyboard[0].length === 1);
+const testRef = sends().length;
+await call(telegram.onRequestPost, "/api/telegram", { action: "test" });
+check("a second Telegram test replaces the first", tgCalls("deleteMessage").length === 1 && sends().length === testRef + 1);
+w.hookStatus = 204;
+await call(notifications.onRequestPost, "/api/notifications", { action: "test_webhook", url: "https://discord.com/api/webhooks/1/tok" });
+check("... and a second webhook test replaces the first on Discord", w.hooks.some((h) => h.method === "DELETE"));
 w.history.push({ user_id: "u1", type: "release_0.5.1", title: "Claude Telemetry 0.5.1 is out", channel: "telegram", sent_at: "2026-12-09T10:00:00Z" });
 r = await call(notifications.onRequestGet, "/api/notifications");
-check("recent alerts for Settings", r.status === 200 && r.data.history[0].title === "Claude Telemetry 0.5.1 is out");
+check("recent alerts for Settings, without the tests", r.status === 200 && r.data.history[0].title === "Claude Telemetry 0.5.1 is out" &&
+  r.data.history.every((h) => h.type !== "test"));
 
 console.log(results.join("\n"));
 console.log(`\n${results.length} checks passed`);

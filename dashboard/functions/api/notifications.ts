@@ -7,6 +7,7 @@
 
 import { sendWebhook, validWebhookUrl, webhookKind, zoneOf } from "../_shared/alertFormat";
 import { testAlert } from "../_shared/alerts";
+import { deliver } from "../_shared/alertDelivery";
 import { json, sb, signedInUser, type SbEnv } from "../_shared/supabase";
 
 const LIMIT = 15;
@@ -17,6 +18,7 @@ export const onRequestGet: PagesFunction<SbEnv> = async ({ request, env }) => {
   if (!user) return json({ error: "Sign in again." }, 401);
   const q = new URLSearchParams({
     user_id: `eq.${user.id}`,
+    type: "neq.test", // tests replace each other; they aren't alerts
     select: "type,title,channel,sent_at",
     order: "sent_at.desc",
     limit: String(LIMIT),
@@ -36,6 +38,11 @@ export const onRequestPost: PagesFunction<SbEnv> = async ({ request, env }) => {
   const res = await sb(env, `user_preferences?user_id=eq.${encodeURIComponent(user.id)}&select=notifications`);
   const rows = res.ok ? ((await res.json()) as Array<{ notifications?: { time_zone?: string } | null }>) : [];
   const origin = new URL(request.url).origin;
-  const sent = await sendWebhook(body.url, testAlert(CHANNEL[webhookKind(body.url)], zoneOf(rows[0]?.notifications?.time_zone)), origin.startsWith("https://") ? origin : null);
+  const url = body.url;
+  const alert = testAlert(CHANNEL[webhookKind(url)], zoneOf(rows[0]?.notifications?.time_zone));
+  // Recorded like an alert, so the next test replaces this one (Discord).
+  const sent = await deliver(env, user.id, alert, { channel: "webhook", url }, () =>
+    sendWebhook(url, alert, origin.startsWith("https://") ? origin : null),
+  );
   return sent.ok ? json({ ok: true }) : json({ error: sent.error ?? "The webhook refused the test." }, 502);
 };

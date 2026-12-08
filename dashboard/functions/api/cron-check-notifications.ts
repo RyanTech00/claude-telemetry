@@ -10,6 +10,10 @@
  *      problem, is paused or no longer active
  *   4. A new release is out, with an "Update agents now" button on Telegram
  *
+ * On Telegram and Discord a new alert on the same subject replaces the earlier
+ * message, and messages are marked resolved once their period is over
+ * (_shared/alertDelivery.ts).
+ *
  * Each alert goes out once per channel (webhook, Telegram): a channel that
  * failed gets it on a later run, and one that refuses for good (deleted webhook,
  * blocked bot) is turned off with the reason shown in Settings. Telegram can be
@@ -25,7 +29,8 @@ import { DASHBOARD_VERSION } from "../_shared/version.generated";
 import { loadMachines } from "../_shared/agentUpdates";
 import { compareVersions, latestRelease, releaseMessage, type Release } from "../_shared/releases";
 import { ensureWebhook, saveTelegram, type TelegramConfig } from "../_shared/telegramWebhook";
-import { sendTelegramMessage, sendWebhook, toTelegram, zoneOf, dayIn, type Alert, type SendResult } from "../_shared/alertFormat";
+import { sendTelegramMessage, sendWebhook, toTelegram, zoneOf, dayIn, type Alert } from "../_shared/alertFormat";
+import { alreadySent, deliver, resolveDue, type Target } from "../_shared/alertDelivery";
 import { budgetAlerts, limitAlerts, subscriptionAlerts } from "../_shared/alerts";
 import { latestLimits } from "../_shared/telegramCommands";
 
@@ -74,33 +79,9 @@ async function supabaseRpc(env: Env, fn: string, params: Record<string, unknown>
   return res.ok ? res.json() : null;
 }
 
-async function supabaseInsert(env: Env, table: string, row: Record<string, unknown>): Promise<void> {
-  await fetch(`${env.SUPABASE_URL}/rest/v1/${table}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", ...KEY_HEADERS(env) },
-    body: JSON.stringify(row),
-  });
-}
-
 const DAY_MS = 86_400_000;
 // Subscription info older than this is not trusted for alerts (the agent asks every 6 h).
 const SUBSCRIPTION_MAX_AGE_MS = 3 * DAY_MS;
-// Every alert type names one event (see _shared/alerts.ts); this only bounds the lookup.
-const HISTORY_DAYS = 400;
-
-/** Whether this alert already went out on this channel. */
-async function alreadySent(env: Env, userId: string, type: string, channel: string): Promise<boolean> {
-  const q = new URLSearchParams({
-    user_id: `eq.${userId}`,
-    type: `eq.${type}`,
-    channel: `eq.${channel}`,
-    sent_at: `gte.${new Date(Date.now() - HISTORY_DAYS * DAY_MS).toISOString()}`,
-    select: "id",
-    limit: "1",
-  });
-  const rows = await supabaseGet(env, `notification_history?${q}`);
-  return Array.isArray(rows) && rows.length > 0;
-}
 
 /** What one run reads once and every user's checks share. */
 interface Shared {
@@ -179,6 +160,8 @@ async function releaseAlert(env: Env, release: Release): Promise<Alert | null> {
     ],
     link: { path: release.url, label: "Read the release notes" },
     telegram: { text: msg.text, reply_markup: msg.reply_markup },
+    // A newer release notice replaces the last one.
+    thread: "release",
   };
 }
 
@@ -236,32 +219,30 @@ export async function runChecks(env: Env, origin: string): Promise<ChecksResult>
 
     const alerts = await checkAlerts(env, user, shared, now);
 
-    for (const alert of alerts) {
-      const channels: Array<["webhook" | "telegram", () => Promise<SendResult>]> = [];
-      if (webhookOn && user.notifications.webhook_enabled) {
-        channels.push(["webhook", () => sendWebhook(notif.webhook_url as string, alert, dashboardUrl)]);
-      }
-      if (telegramOn && tg && user.telegram?.enabled) {
-        const cfg = tg;
-        channels.push(["telegram", () => sendTelegramMessage(cfg.bot_token as string, cfg.chat_id as number, toTelegram(alert, dashboardUrl))]);
-      }
+    const targets: Target[] = [];
+    if (webhookOn) targets.push({ channel: "webhook", url: notif.webhook_url as string });
+    if (telegramOn && tg) targets.push({ channel: "telegram", token: tg.bot_token as string, chatId: tg.chat_id as number });
 
-      for (const [channel, send] of channels) {
+    for (const alert of alerts) {
+      for (const target of targets) {
+        // A channel turned off during this run (it refused for good) gets nothing more.
+        if (target.channel === "webhook" ? !user.notifications.webhook_enabled : !user.telegram?.enabled) continue;
         // Each channel on its own: one that failed gets the alert on a later run.
-        if (await alreadySent(env, user.user_id, alert.type, channel)) continue;
-        const sent = await send();
-        if (!sent.ok) {
-          if (sent.gone) await channelGone(env, user, channel, sent.error ?? "The channel refused the alert.");
-          continue;
-        }
-        await supabaseInsert(env, "notification_history", {
-          user_id: user.user_id,
-          type: alert.type,
-          title: alert.title,
-          body: alert.text,
-          channel,
-        });
-        totalSent++;
+        if (await alreadySent(env, user.user_id, alert.type, target.channel)) continue;
+        const sent = await deliver(env, user.user_id, alert, target, () =>
+          target.channel === "webhook"
+            ? sendWebhook(target.url, alert, dashboardUrl)
+            : sendTelegramMessage(target.token, target.chatId, toTelegram(alert, dashboardUrl)),
+        );
+        if (sent.ok) totalSent++;
+        else if (sent.gone) await channelGone(env, user, target.channel, sent.error ?? "The channel refused the alert.");
+      }
+    }
+
+    // Messages whose period is over are marked so, quietly (Telegram and Discord).
+    for (const target of targets) {
+      if (target.channel === "webhook" ? user.notifications.webhook_enabled : user.telegram?.enabled) {
+        await resolveDue(env, user.user_id, target, now);
       }
     }
   }

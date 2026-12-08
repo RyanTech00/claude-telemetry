@@ -68,6 +68,7 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (path === "notification_history") {
     if ((init.method ?? "GET") === "POST") { history.push(JSON.parse(init.body)); return json(null, 201); }
+    if (!url.searchParams.get("type")) return json([]); // replacing earlier messages: covered in notifications.test.mjs
     const type = url.searchParams.get("type").slice(3);
     const channel = url.searchParams.get("channel")?.slice(3);
     const since = Date.parse(url.searchParams.get("sent_at").slice(4));

@@ -15,6 +15,7 @@
 
 import { sendTelegramMessage, toTelegram, zoneOf } from "../_shared/alertFormat";
 import { testAlert } from "../_shared/alerts";
+import { deliver } from "../_shared/alertDelivery";
 import { HELP } from "../_shared/telegramCommands";
 import { ensureWebhook, removeWebhook, tg, WEBHOOK_PATH, type TelegramConfig } from "../_shared/telegramWebhook";
 
@@ -191,10 +192,11 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     case "test": {
       if (!current?.bot_token || current.chat_id == null) return json({ error: "Telegram is not connected." }, 400);
       const origin = new URL(request.url).origin;
-      const sent = await sendTelegramMessage(
-        current.bot_token,
-        current.chat_id,
-        toTelegram(testAlert("Telegram", await timeZone(env, userId)), origin.startsWith("https://") ? origin : null),
+      const alert = testAlert("Telegram", await timeZone(env, userId));
+      const { bot_token: token, chat_id: chatId } = current;
+      // Recorded like an alert, so the next test replaces this one in the chat.
+      const sent = await deliver(env, userId, alert, { channel: "telegram", token, chatId }, () =>
+        sendTelegramMessage(token, chatId, toTelegram(alert, origin.startsWith("https://") ? origin : null)),
       );
       return sent.ok ? json({ ok: true }) : json({ error: sent.error ?? "Telegram did not accept the message." }, 502);
     }
