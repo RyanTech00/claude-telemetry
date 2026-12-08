@@ -5,6 +5,9 @@ use crate::config::Config;
 use crate::http::{self, encode};
 use serde_json::Value;
 
+/// The service key is never sent over plain HTTP to another machine.
+pub const NOT_HTTPS: &str = "supabase_url must start with https:// (http:// only for localhost)";
+
 pub struct Supabase {
     base: String,
     key: String,
@@ -39,6 +42,9 @@ impl Supabase {
             .str("supabase_url")
             .filter(|s| !s.is_empty())
             .ok_or("supabase_url is not set in the config")?;
+        if !http::is_secure_base_url(url) {
+            return Err(NOT_HTTPS.into());
+        }
         let key = c
             .str("supabase_service_key")
             .filter(|s| !s.is_empty())
@@ -163,6 +169,24 @@ mod tests {
         assert_eq!(
             s.url("blocks", &[("machine_id", eq("m")), ("block_start", not_in(&["2026-01-01T00:00:00.000Z".into()]))]),
             "https://x.supabase.co/rest/v1/blocks?machine_id=eq.m&block_start=not.in.%28%222026-01-01T00%3A00%3A00.000Z%22%29"
+        );
+    }
+
+    #[test]
+    fn from_config_refuses_plain_http() {
+        let c = |url: &str| {
+            Config::parse(&format!(
+                r#"{{"supabase_url":"{url}","supabase_service_key":"k"}}"#
+            ))
+            .unwrap()
+        };
+        assert!(Supabase::from_config(&c("https://x.supabase.co")).is_ok());
+        assert!(Supabase::from_config(&c("http://127.0.0.1:54321")).is_ok());
+        assert_eq!(
+            Supabase::from_config(&c("http://x.supabase.co"))
+                .err()
+                .as_deref(),
+            Some(NOT_HTTPS)
         );
     }
 }

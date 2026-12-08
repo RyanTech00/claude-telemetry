@@ -290,6 +290,10 @@ fn base_config(existing: Option<&Config>, claude_dir: &Path) -> Map<String, Valu
 }
 
 /// `cc-telemetry setup`.
+/// `setup --non-interactive` reads the service key from here when
+/// `--supabase-key` is not given.
+pub const SUPABASE_KEY_ENV: &str = "CC_TELEMETRY_SUPABASE_KEY";
+
 pub fn cmd_setup(args: &[String]) -> i32 {
     let a = match parse(
         args,
@@ -359,16 +363,24 @@ fn setup(a: &Args) -> Result<i32, Aborted> {
         m.insert(k.into(), Value::String(v.to_string()));
     };
     if non_interactive {
+        // The key from the environment keeps it out of the process list.
+        let env_key = std::env::var(SUPABASE_KEY_ENV)
+            .ok()
+            .filter(|k| !k.trim().is_empty());
         let (Some(name), Some(url), Some(key)) = (
             a.value("--name"),
             a.value("--supabase-url"),
-            a.value("--supabase-key"),
+            a.value("--supabase-key").or(env_key.as_deref()),
         ) else {
-            println!("ERROR: --name, --supabase-url, --supabase-key are required in non-interactive mode.");
+            println!("ERROR: --name, --supabase-url and --supabase-key (or {SUPABASE_KEY_ENV}) are required in non-interactive mode.");
             return Ok(1);
         };
+        if !crate::http::is_secure_base_url(url) {
+            println!("ERROR: {}", crate::supabase::NOT_HTTPS);
+            return Ok(1);
+        }
         set(&mut m, "machine_name", name);
-        set(&mut m, "supabase_url", url);
+        set(&mut m, "supabase_url", url.trim());
         set(&mut m, "supabase_service_key", key);
     } else {
         let ex_str = |k: &str| {
@@ -384,8 +396,14 @@ fn setup(a: &Args) -> Result<i32, Aborted> {
             Some(&ex_str("machine_name").unwrap_or(host)),
         )?;
         set(&mut m, "machine_name", &name);
-        let url = prompt("Supabase URL", ex_str("supabase_url").as_deref())?;
-        set(&mut m, "supabase_url", &url);
+        let url = loop {
+            let url = prompt("Supabase URL", ex_str("supabase_url").as_deref())?;
+            if crate::http::is_secure_base_url(&url) {
+                break url;
+            }
+            println!("Error: {}", crate::supabase::NOT_HTTPS);
+        };
+        set(&mut m, "supabase_url", url.trim());
         let current_key = ex_str("supabase_service_key");
         match prompt_secret("Supabase service_role key", current_key.is_some())? {
             Some(k) => set(&mut m, "supabase_service_key", &k),
@@ -441,7 +459,7 @@ fn setup(a: &Args) -> Result<i32, Aborted> {
     if auto_configure {
         println!();
         let paths = ClaudePaths::user();
-        match cs::setup_statusline_at(&paths, &cs::statusline_command(), false) {
+        match cs::statusline_command().and_then(|c| cs::setup_statusline_at(&paths, &c, false)) {
             Ok(StatuslineResult::Kept) => println!(
                 "  Statusline: kept your current one (use 'setup-statusline --force' to switch)"
             ),
@@ -451,7 +469,7 @@ fn setup(a: &Args) -> Result<i32, Aborted> {
             }
             Err(e) => println!("  Statusline failed: {e}"),
         }
-        match cs::setup_hooks_at(&paths, &cs::hook_command()) {
+        match cs::hook_command().and_then(|c| cs::setup_hooks_at(&paths, &c)) {
             Ok(()) => {
                 cs::mark_hooks_configured();
                 configured.push("hooks");

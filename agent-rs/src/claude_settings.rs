@@ -118,28 +118,49 @@ fn windows_short_path(path: &str) -> String {
 
 /// `<exe> <args>` so it works in bash, cmd and PowerShell alike (the rules of
 /// `build_module_command`): forward slashes on Windows, the short folder name
-/// when the path has spaces, and quotes only if spaces are left (fine in bash
-/// and cmd, the shells Claude Code runs hooks with).
-pub fn build_command(exe: &Path, args: &str, windows: bool) -> String {
+/// when the path has spaces, and quotes only when needed, so a plain path is
+/// written as is. On Unix the path is single-quoted when it holds any shell
+/// character; on Windows it is double-quoted (fine in bash and cmd, the
+/// shells Claude Code runs hooks with), and a path that double quotes do not
+/// make safe in both is refused.
+pub fn build_command(exe: &Path, args: &str, windows: bool) -> Result<String, String> {
     let mut s = exe.to_string_lossy().into_owned();
     if windows {
         if s.contains(' ') {
             s = windows_short_path(&s);
         }
         s = s.replace('\\', "/");
+        // Double quotes do not stop cmd from expanding `%` (and the others
+        // are refused with it), nor bash from expanding `$` and backquotes.
+        if let Some(c) = s
+            .chars()
+            .find(|c| "\"%^&|<>$`".contains(*c) || c.is_control())
+        {
+            return Err(format!(
+                "the path {s} has a character ({c:?}) that is not safe in a hook \
+                 command; move cc-telemetry to a folder without it"
+            ));
+        }
+        if !s.chars().all(is_shell_plain) {
+            s = format!("\"{s}\"");
+        }
+    } else if s.is_empty() || !s.chars().all(is_shell_plain) {
+        s = format!("'{}'", s.replace('\'', r"'\''"));
     }
-    if s.contains(' ') {
-        s = format!("\"{s}\"");
-    }
-    if args.is_empty() {
+    Ok(if args.is_empty() {
         s
     } else {
         format!("{s} {args}")
-    }
+    })
+}
+
+/// Characters every shell we write for takes literally outside quotes.
+fn is_shell_plain(c: char) -> bool {
+    c.is_alphanumeric() || "/._-+:@".contains(c)
 }
 
 /// The hook: the windowless build on Windows, so no console flashes.
-pub fn hook_command() -> String {
+pub fn hook_command() -> Result<String, String> {
     build_command(
         &crate::util::background_exe(),
         "hook-sync --detach",
@@ -147,7 +168,7 @@ pub fn hook_command() -> String {
     )
 }
 
-pub fn statusline_command() -> String {
+pub fn statusline_command() -> Result<String, String> {
     build_command(&console_exe(), "statusline", cfg!(windows))
 }
 
@@ -681,11 +702,14 @@ pub fn cmd_setup_statusline(args: &[String]) -> i32 {
         Ok(a) => a,
         Err(c) => return c,
     };
-    match setup_statusline_at(
-        &ClaudePaths::user(),
-        &statusline_command(),
-        a.flag("--force"),
-    ) {
+    let command = match statusline_command() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    match setup_statusline_at(&ClaudePaths::user(), &command, a.flag("--force")) {
         Ok(StatuslineResult::Kept) => {
             println!("Another tool already sets your Claude Code status line; it was left as is.");
             println!("Rate limits are only recorded through ours. To switch: cc-telemetry setup-statusline --force");
@@ -707,7 +731,7 @@ pub fn cmd_setup_hooks(args: &[String]) -> i32 {
     if let Err(c) = parse(args, &[]) {
         return c;
     }
-    if let Err(e) = setup_hooks_at(&ClaudePaths::user(), &hook_command()) {
+    if let Err(e) = hook_command().and_then(|c| setup_hooks_at(&ClaudePaths::user(), &c)) {
         eprintln!("Error: {e}");
         return 1;
     }
@@ -849,7 +873,8 @@ mod tests {
                 Path::new("/usr/local/bin/cc-telemetry"),
                 "hook-sync --detach",
                 false
-            ),
+            )
+            .unwrap(),
             CMD
         );
     }
@@ -861,9 +886,40 @@ mod tests {
                 Path::new("/opt/my tools/cc-telemetry"),
                 "hook-sync --detach",
                 false
-            ),
-            "\"/opt/my tools/cc-telemetry\" hook-sync --detach"
+            )
+            .unwrap(),
+            "'/opt/my tools/cc-telemetry' hook-sync --detach"
         );
+    }
+
+    #[test]
+    fn posix_shell_characters_are_single_quoted() {
+        let b = |p: &str| build_command(Path::new(p), "statusline", false).unwrap();
+        assert_eq!(
+            b("/opt/a$(id)/cc-telemetry"),
+            "'/opt/a$(id)/cc-telemetry' statusline"
+        );
+        assert_eq!(
+            b("/opt/a;b/cc-telemetry"),
+            "'/opt/a;b/cc-telemetry' statusline"
+        );
+        assert_eq!(
+            b("/opt/a`b`/cc-telemetry"),
+            "'/opt/a`b`/cc-telemetry' statusline"
+        );
+        assert_eq!(
+            b("/opt/it's/cc-telemetry"),
+            r"'/opt/it'\''s/cc-telemetry' statusline"
+        );
+        assert_eq!(
+            b("/opt/a\"b/cc-telemetry"),
+            "'/opt/a\"b/cc-telemetry' statusline"
+        );
+        assert_eq!(
+            b("/home/u/.local/bin/cc-telemetry"),
+            "/home/u/.local/bin/cc-telemetry statusline"
+        );
+        assert!(is_our_statusline(&b("/opt/my tools/cc-telemetry")));
     }
 
     #[test]
@@ -872,14 +928,15 @@ mod tests {
             Path::new(r"C:\Tools\cc-telemetry\cc-telemetryw.exe"),
             "hook-sync --detach",
             true,
-        );
+        )
+        .unwrap();
         assert_eq!(
             cmd,
             "C:/Tools/cc-telemetry/cc-telemetryw.exe hook-sync --detach"
         );
         assert!(!cmd.contains('\\'));
         assert_eq!(
-            build_command(Path::new(r"C:\Tools\cc-telemetry.exe"), "statusline", true),
+            build_command(Path::new(r"C:\Tools\cc-telemetry.exe"), "statusline", true).unwrap(),
             "C:/Tools/cc-telemetry.exe statusline"
         );
     }
@@ -891,9 +948,31 @@ mod tests {
             Path::new(r"C:\No Such Folder 9f2\cc-telemetry.exe"),
             "statusline",
             true,
-        );
+        )
+        .unwrap();
         assert_eq!(cmd, "\"C:/No Such Folder 9f2/cc-telemetry.exe\" statusline");
         assert!(is_our_statusline(&cmd));
+    }
+
+    #[test]
+    fn windows_quotes_or_refuses_shell_characters() {
+        let b = |p: &str| build_command(Path::new(p), "statusline", true);
+        assert_eq!(
+            b(r"C:\Tools(x86);a\cc-telemetry.exe").unwrap(),
+            "\"C:/Tools(x86);a/cc-telemetry.exe\" statusline"
+        );
+        for bad in [
+            r"C:\a&b\cc-telemetry.exe",
+            r"C:\a%PATH%\cc-telemetry.exe",
+            r"C:\a^b\cc-telemetry.exe",
+            r"C:\a|b\cc-telemetry.exe",
+            r"C:\a<b>\cc-telemetry.exe",
+            r#"C:\a"b\cc-telemetry.exe"#,
+            r"C:\a$b\cc-telemetry.exe",
+            r"C:\a`b\cc-telemetry.exe",
+        ] {
+            assert!(b(bad).is_err(), "{bad}");
+        }
     }
 
     #[cfg(windows)]
@@ -902,7 +981,7 @@ mod tests {
         let d = tmp("short path");
         let exe = d.join("cc-telemetryw.exe");
         std::fs::write(&exe, b"").unwrap();
-        let cmd = build_command(&exe, "hook-sync --detach", true);
+        let cmd = build_command(&exe, "hook-sync --detach", true).unwrap();
         assert!(cmd.ends_with("/cc-telemetryw.exe hook-sync --detach") || cmd.starts_with('"'));
         assert_eq!(hook_kind(&cmd), Some(Kind::Native));
         std::fs::remove_dir_all(d).unwrap();
@@ -1034,7 +1113,7 @@ mod tests {
     #[test]
     fn statusline_command_form() {
         assert_eq!(
-            build_command(Path::new(r"C:\Tools\cc-telemetry.exe"), "statusline", true),
+            build_command(Path::new(r"C:\Tools\cc-telemetry.exe"), "statusline", true).unwrap(),
             "C:/Tools/cc-telemetry.exe statusline"
         );
     }

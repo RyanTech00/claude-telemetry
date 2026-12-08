@@ -2,7 +2,7 @@
 //! machine facts and child processes that never open a console window.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -200,6 +200,67 @@ pub fn spawn_detached(exe: &std::path::Path, args: &[&str]) -> std::io::Result<(
         c.process_group(0);
     }
     c.spawn().map(|_| ())
+}
+
+/// `create_dir_all`, owner-only (0700) on Unix for the folders it creates.
+pub fn create_private_dir_all(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
+}
+
+/// Write a new file that only the owner can read (0600 on Unix). Anything
+/// already at `path` (a leftover temp file) is removed first, so the mode
+/// always applies and a planted link is never followed.
+pub fn write_new_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    o.open(path)?.write_all(data)
+}
+
+/// Best effort: on Unix, drop group/other permission bits from `path`
+/// (`mode` is 0o600 for files, 0o700 for folders). Errors are ignored.
+pub fn tighten_permissions(path: &Path, mode: u32) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let loose = std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o077 != 0);
+        if loose {
+            let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode));
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (path, mode);
+    }
+}
+
+/// Point a Python child at a private working folder (the config folder), so
+/// a `json.py` planted in whatever folder we were started from is never
+/// imported (`python -c` and `-m` put the current folder on `sys.path`).
+pub fn python_private_cwd(c: &mut Command) -> &mut Command {
+    let dir = crate::config::config_dir();
+    let _ = create_private_dir_all(&dir);
+    c.current_dir(dir)
 }
 
 /// This program's path.

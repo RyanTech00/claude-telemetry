@@ -202,13 +202,19 @@ print(d.version, 'user' if u is not None and (p == u or u in p.parents) else 'sy
 ";
 
 /// Ask `python` for its cc-telemetry wheel: `(version, user_install)`.
+/// Run from the private config folder with `-P` (Python 3.11+: the current
+/// folder stays off `sys.path`), else without it, still from that folder.
 pub fn probe_python(python: &Path) -> Option<(String, bool)> {
-    let mut c = Command::new(python);
-    c.args(["-c", PROBE]);
-    let (code, out, _) = run_captured(c, PROBE_TIMEOUT).ok()?;
-    if code != Some(0) {
-        return None;
-    }
+    let run = |args: &[&str]| {
+        let mut c = Command::new(python);
+        c.args(args);
+        crate::util::python_private_cwd(&mut c);
+        match run_captured(c, PROBE_TIMEOUT) {
+            Ok((Some(0), out, _)) => Some(out),
+            _ => None,
+        }
+    };
+    let out = run(&["-P", "-c", PROBE]).or_else(|| run(&["-c", PROBE]))?;
     let line = out.lines().rev().find(|l| !l.trim().is_empty())?;
     let mut it = line.split_whitespace();
     let version = it.next()?.to_string();
@@ -415,6 +421,7 @@ impl Installer for PipInstaller {
         };
         let mut c = Command::new(&cmd[0]);
         c.args(&cmd[1..]);
+        crate::util::python_private_cwd(&mut c);
         let res = run_captured(c, PIP_TIMEOUT);
         if let Some(moved) = aside {
             restore_if_missing(&moved);

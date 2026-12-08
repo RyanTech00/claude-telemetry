@@ -133,12 +133,12 @@ pub struct Targets {
 }
 
 impl Targets {
-    pub fn here() -> Targets {
-        Targets {
-            hook: cs::hook_command(),
-            statusline: cs::statusline_command(),
+    pub fn here() -> Result<Targets, String> {
+        Ok(Targets {
+            hook: cs::hook_command()?,
+            statusline: cs::statusline_command()?,
             mcp: cs::mcp_entry(),
-        }
+        })
     }
 
     fn mcp_command(&self) -> String {
@@ -419,7 +419,14 @@ pub fn cmd_migrate(args: &[String]) -> i32 {
         crate::setup::migrate_legacy_config_at(&home, &mut |l| lines.push(l));
     }
     let paths = ClaudePaths::at(&home);
-    let mut rep = migrate_claude(&paths, &Targets::here(), &config::config_file(), dry_run);
+    let targets = match Targets::here() {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("Error: {e}");
+            return 1;
+        }
+    };
+    let mut rep = migrate_claude(&paths, &targets, &config::config_file(), dry_run);
     migrate_service(&mut rep, dry_run, !quiet);
     if !dry_run && !rep.python_commands.is_empty() {
         record_python_commands(&rep.python_commands);
