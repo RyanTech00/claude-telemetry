@@ -1,0 +1,27 @@
+[package]
+name = "cc-telemetry"
+version = "0.5.0-alpha.1"
+edition = "2021"
+description = "Claude Code usage tracker agent (Rust rewrite of the Python cc-telemetry agent)"
+license = "MIT"
+repository = "https://github.com/RyanTech00/claude-telemetry"
+publish = false
+
+[[bin]]
+name = "cc-telemetry-rs"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+rayon = "1"
+memchr = "2"
+
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
