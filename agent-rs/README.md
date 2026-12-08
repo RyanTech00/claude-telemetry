@@ -74,3 +74,75 @@ Known gaps in the collector:
   refresh (PLAN.md §2) is in.
 - The session `project` field copies a Python agent bug: it is derived from
   the session UUID. See PLAN.md §6.
+
+## Installing
+
+Each release (tag `v<version>`, built by `.github/workflows/release-agent.yml`)
+ships one program per target as GitHub release assets:
+`cc-telemetry-<target>[.exe]`, on Windows also `cc-telemetryw-<target>.exe`
+(the same program without a console window, for the logon task), plus
+`install.sh`, `install.ps1` and `SHA256SUMS`. Targets:
+`x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `x86_64-apple-darwin`,
+`aarch64-apple-darwin`, `x86_64-unknown-linux-musl`,
+`aarch64-unknown-linux-musl` (static, any distribution).
+
+**Install script.** No admin/root rights. It puts the program in
+`~/.claude-telemetry/bin`, checks it against `SHA256SUMS`, adds the folder to
+the user PATH, then tells you to run `cc-telemetry setup`, or
+`cc-telemetry migrate` if an old Python setup exists:
+
+```
+# Windows (PowerShell)
+irm https://github.com/RyanTech00/claude-telemetry/releases/latest/download/install.ps1 | iex
+
+# macOS / Linux
+curl -fsSL https://github.com/RyanTech00/claude-telemetry/releases/latest/download/install.sh | sh
+```
+
+To install a given version, set `$env:CC_TELEMETRY_VERSION="0.5.0"` before the PowerShell
+line, or use `| sh -s -- --version 0.5.0`. Both scripts also take a custom folder
+(`-InstallDir` / `--dir`), `-NoModifyPath` / `--no-modify-path`, local release
+files (`-FromDir` / `--from-dir`) and a dry run (`-DryRun` or `-WhatIf` /
+`--dry-run`). Sources: `install/`.
+
+**pip** (`pip install cc-telemetry`, 0.5.0 and later). These are platform wheels with no
+dependencies (`Requires-Python >=3.8`) that put the program into the Python
+scripts folder, so `cc-telemetry` is on PATH as before. They also carry a
+small standard-library package, `claude_telemetry`, so that what the Python
+agent wrote on a machine keeps working after `pip install -U cc-telemetry`:
+
+| Old command | Runs |
+|---|---|
+| `python -m claude_telemetry.daemon [N] [--verbose]` | `cc-telemetry daemon --interval N [--verbose]` (`cc-telemetryw.exe` on Windows) |
+| `python -m claude_telemetry.hook_sync [--detach]` | `cc-telemetry hook-sync [--detach]` |
+| `python -m claude_telemetry.statusline` | `cc-telemetry statusline` |
+| `python -m claude_telemetry.mcp_server` | `cc-telemetry mcp` |
+| `python -m claude_telemetry[.cli] ARGS` | `cc-telemetry ARGS` |
+
+stdin, stdout and stderr go to the program untouched (`exec` on macOS/Linux,
+the same handles on Windows), and its exit code is passed on. The program sees
+`CC_TELEMETRY_PIP_PYTHON=<python>`, so it knows to update itself through
+pip. The first time one of these commands runs, `cc-telemetry migrate --quiet` is
+started once in the background, so the old references get rewritten to point
+at the program and Python is no longer involved. It logs to
+`~/.claude-telemetry/logs/migrate.log` and leaves the marker
+`~/.claude-telemetry/pip-migrated`. If it fails it is retried after 6 h, and
+`CC_TELEMETRY_NO_MIGRATE=1` turns it off.
+
+To build a wheel locally (standard library only):
+
+```
+cargo build --release
+python packaging/build_wheel.py --target x86_64-pc-windows-msvc --bin-dir target/release --out dist
+python -m unittest discover -s packaging/tests
+```
+
+**Releasing.** Set `version` in `Cargo.toml`, then tag `v<version>` and push the
+tag. The workflow runs the tests, builds every target, tries the install scripts and
+the wheels on Linux, macOS and Windows, creates the GitHub release, and then
+publishes the wheels to PyPI. PyPI uses trusted publishing, so the PyPI project must list
+`release-agent.yml` with environment `pypi` as a trusted publisher. Running the workflow
+by hand (Actions, "Release agent", Run workflow) is a dry run: it publishes
+nothing and keeps the assets and wheels as artifacts. The old
+`publish-pypi.yml` (pure-Python agent) no longer runs on releases; it is
+manual-only and accepts only 0.4.x versions.

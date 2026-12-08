@@ -1,0 +1,2 @@
+# install.sh runs under sh: never check it out with CRLF line endings.
+*.sh text eol=lf

@@ -1,0 +1,360 @@
+# Release of the native agent (agent-rs/).
+#
+# On a tag v<version> (it must equal the version in agent-rs/Cargo.toml):
+#   1. cargo test, and the packaging tests;
+#   2. build cc-telemetry for every target (cc-telemetryw.exe too on Windows);
+#   3. release assets: cc-telemetry-<target>[.exe], cc-telemetryw-<target>.exe,
+#      install.sh, install.ps1 and SHA256SUMS; the install scripts are tried
+#      against them on Linux, macOS and Windows;
+#   4. one PyPI wheel per target (the binary + the claude_telemetry shim, no
+#      dependencies), installed and run on Linux, macOS and Windows;
+#   5. the GitHub release, then PyPI (trusted publishing).
+#
+# Run by hand (workflow_dispatch) it is a dry run: steps 1-4 only, the
+# assets and wheels are kept as workflow artifacts, nothing is published.
+#
+# PyPI side: the trusted publisher for cc-telemetry must list this workflow
+# (release-agent.yml) with environment "pypi".
+
+name: Release agent
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-agent-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  meta:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      publish: ${{ steps.v.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: v
+        run: |
+          version=$(python3 agent-rs/packaging/build_wheel.py --print-version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::tag $GITHUB_REF_NAME does not match agent-rs/Cargo.toml version $version"
+              exit 1
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "Releasing $version"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Dry run for $version: nothing will be published"
+          fi
+
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent-rs
+      - name: cargo test
+        working-directory: agent-rs
+        run: cargo test --locked
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Packaging tests
+        run: python -m unittest discover -s agent-rs/packaging/tests -v
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, runnable: true }
+          - { target: aarch64-pc-windows-msvc, os: windows-latest, runnable: false }
+          - { target: x86_64-apple-darwin, os: macos-latest, runnable: false, macos: '10.12' }
+          - { target: aarch64-apple-darwin, os: macos-latest, runnable: true, macos: '11.0' }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, runnable: true, zig: true }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, runnable: false, zig: true }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent-rs
+          key: ${{ matrix.target }}
+
+      - name: Target settings
+        run: |
+          case "${{ matrix.target }}" in
+            *-windows-msvc)
+              # Static CRT: runs on PCs without the Visual C++ runtime installed.
+              echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
+              # ring needs clang to build for ARM64 Windows.
+              if ! command -v clang >/dev/null && [ -d "/c/Program Files/LLVM/bin" ]; then
+                echo "C:\\Program Files\\LLVM\\bin" >> "$GITHUB_PATH"
+              fi ;;
+            *-apple-darwin)
+              # Oldest macOS supported, also the wheel's platform tag.
+              echo "MACOSX_DEPLOYMENT_TARGET=${{ matrix.macos }}" >> "$GITHUB_ENV" ;;
+          esac
+
+      - name: Install cargo-zigbuild (brings zig)
+        if: matrix.zig
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        working-directory: agent-rs
+        run: |
+          if [ "${{ matrix.zig }}" = true ]; then
+            cargo zigbuild --release --locked --target ${{ matrix.target }}
+          else
+            cargo build --release --locked --target ${{ matrix.target }}
+          fi
+
+      - name: Collect binaries
+        run: |
+          t=${{ matrix.target }}
+          src=agent-rs/target/$t/release
+          mkdir -p out
+          case "$t" in
+            *-windows-msvc)
+              cp "$src/cc-telemetry.exe" "out/cc-telemetry-$t.exe"
+              cp "$src/cc-telemetryw.exe" "out/cc-telemetryw-$t.exe" ;;
+            *)
+              cp "$src/cc-telemetry" "out/cc-telemetry-$t" ;;
+          esac
+          ls -l out
+          if command -v file >/dev/null; then file out/*; fi
+
+      - name: Smoke test
+        if: matrix.runnable
+        run: |
+          case "${{ matrix.target }}" in
+            *-windows-msvc) exe=out/cc-telemetry-${{ matrix.target }}.exe ;;
+            *) exe=out/cc-telemetry-${{ matrix.target }} ;;
+          esac
+          out=$("$exe" --version)
+          echo "$out"
+          [ "$out" = "cc-telemetry, version ${{ needs.meta.outputs.version }}" ]
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.target }}
+          path: out/*
+          if-no-files-found: error
+
+  assets:
+    name: Release assets
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: assets
+          merge-multiple: true
+      - name: SHA256SUMS
+        run: |
+          cp agent-rs/install/install.sh agent-rs/install/install.ps1 assets/
+          cd assets
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          cat SHA256SUMS
+          [ "$(wc -l < SHA256SUMS)" -eq 10 ]  # 8 binaries + 2 scripts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: assets/*
+          if-no-files-found: error
+
+  install-test:
+    name: Install script (${{ matrix.os }})
+    needs: [meta, assets]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: assets
+      - name: install.sh into a temporary home
+        if: runner.os != 'Windows'
+        run: |
+          export HOME="$RUNNER_TEMP/home" SHELL=/bin/bash
+          mkdir -p "$HOME"
+          sh assets/install.sh --from-dir assets --dry-run
+          sh assets/install.sh --from-dir assets
+          out=$("$HOME/.claude-telemetry/bin/cc-telemetry" --version)
+          [ "$out" = "cc-telemetry, version ${{ needs.meta.outputs.version }}" ]
+          grep -q '.claude-telemetry/bin' "$HOME/.profile"
+      - name: install.ps1 into a temporary home
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:USERPROFILE = Join-Path $env:RUNNER_TEMP 'home'
+          New-Item -ItemType Directory -Force $env:USERPROFILE | Out-Null
+          ./assets/install.ps1 -FromDir assets -NoModifyPath -WhatIf
+          ./assets/install.ps1 -FromDir assets -NoModifyPath
+          $out = & "$env:USERPROFILE\.claude-telemetry\bin\cc-telemetry.exe" --version
+          if ($out -ne "cc-telemetry, version ${{ needs.meta.outputs.version }}") { throw "unexpected: $out" }
+          if (-not (Test-Path "$env:USERPROFILE\.claude-telemetry\bin\cc-telemetryw.exe")) { throw "cc-telemetryw.exe missing" }
+
+  wheels:
+    name: Wheels
+    needs: [meta, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bin-*
+          path: bins
+      - name: Build one wheel per target
+        run: |
+          for d in bins/bin-*; do
+            t=${d#bins/bin-}
+            mkdir -p "stage/$t"
+            for f in "$d"/*; do
+              name=$(basename "$f")
+              cp "$f" "stage/$t/${name/-$t/}"  # cc-telemetry-<target>.exe -> cc-telemetry.exe
+            done
+            python agent-rs/packaging/build_wheel.py --target "$t" --bin-dir "stage/$t" \
+              --out wheels --version "${{ needs.meta.outputs.version }}"
+          done
+          ls -l wheels
+          [ "$(ls wheels/*.whl | wc -l)" -eq 6 ]
+      - name: twine check
+        run: |
+          python -m pip install --disable-pip-version-check twine
+          python -m twine check --strict wheels/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wheels
+          path: wheels/*.whl
+          if-no-files-found: error
+
+  wheel-test:
+    name: Wheel (${{ matrix.os }}, Python ${{ matrix.python }})
+    needs: [meta, wheels]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: '3.12' }
+          - { os: macos-latest, python: '3.12' }
+          - { os: windows-latest, python: '3.12' }
+          - { os: windows-latest, python: '3.9' }
+    runs-on: ${{ matrix.os }}
+    env:
+      CC_TELEMETRY_NO_MIGRATE: '1'
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels
+          path: wheels
+      - name: Install into a fresh venv and run
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          if [ "$RUNNER_OS" = Windows ]; then bin="$RUNNER_TEMP/venv/Scripts"; else bin="$RUNNER_TEMP/venv/bin"; fi
+          "$bin/python" -m pip install --disable-pip-version-check --no-index --find-links wheels cc-telemetry
+          v="${{ needs.meta.outputs.version }}"
+          want="cc-telemetry, version $v"
+          run() { "$@" | tr -d '\r'; }  # Python prints CRLF on Windows
+          [ "$(run "$bin/cc-telemetry" --version)" = "$want" ]
+          [ "$(run "$bin/python" -m claude_telemetry.cli --version)" = "$want" ]
+          [ "$(run "$bin/python" -m claude_telemetry --version)" = "$want" ]
+          [ "$(run "$bin/python" -c 'import claude_telemetry; print(claude_telemetry.__version__)')" = "$v" ]
+          if [ "$RUNNER_OS" = Windows ]; then [ -f "$bin/cc-telemetryw.exe" ]; fi
+          run "$bin/python" -m pip show cc-telemetry | tee show.txt
+          grep -qx 'Requires: *' show.txt
+
+  release:
+    name: GitHub release
+    needs: [meta, test, assets, install-test, wheel-test]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: assets
+      - name: Create the release (or add the assets to an existing one)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" assets/* --repo "$GITHUB_REPOSITORY" \
+              --title "cc-telemetry $TAG" --generate-notes --verify-tag
+          fi
+
+  pypi:
+    name: PyPI
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/cc-telemetry/${{ needs.meta.outputs.version }}/
+    permissions:
+      id-token: write  # trusted publishing
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheels
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          packages-dir: dist/
