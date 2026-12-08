@@ -87,7 +87,8 @@ def normalize(req: dict) -> dict:
         if len(body) != n:
             body.append({"<live rows skipped>": True})
     # Python's client asks for the rows back; both use merge-duplicates.
-    query = [(k, v) for k, v in req["query"] if k != "columns"]
+    # Python's client writes booleans as "True"; PostgreSQL reads both.
+    query = [(k, v.replace("eq.True", "eq.true")) for k, v in req["query"] if k != "columns"]
     return {"method": req["method"], "path": req["path"], "query": query, "body": body}
 
 
@@ -157,31 +158,50 @@ def main() -> int:
         print("temp home:", home)
 
     py, rs = results["python"], results["rust"]
+
+    def keyed(reqs: list[dict]) -> dict[tuple, dict]:
+        """Pair requests by (method, path, sync_log source, n-th time), so one
+        missing source does not shift every later request."""
+        seen: dict[tuple, int] = {}
+        out = {}
+        for x in reqs:
+            b = x["body"]
+            src = b.get("source", "") if isinstance(b, dict) else ""
+            k = (x["method"], x["path"], src)
+            seen[k] = seen.get(k, 0) + 1
+            out[k + (seen[k],)] = x
+        return out
+
+    kp, kr = keyed(py), keyed(rs)
+    keys = list(dict.fromkeys(list(kp) + list(kr)))
     bad = 0
-    for i in range(max(len(py), len(rs))):
-        p = py[i] if i < len(py) else None
-        r = rs[i] if i < len(rs) else None
-        if p != r:
-            bad += 1
-            if bad <= 10:
-                def head(x: dict | None) -> str:
-                    if x is None:
-                        return "(none)"
-                    b = x["body"]
-                    n = len(b) if isinstance(b, list) else 1
-                    return f'{x["method"]} {x["path"]} {x["query"]} rows={n}'
-                print(f"\n#{i} differs\n  python: {head(p)}\n  rust:   {head(r)}")
-                if p and r and p["path"] == r["path"] and isinstance(p["body"], list) and isinstance(r["body"], list):
-                    ps = {json.dumps(x, sort_keys=True) for x in p["body"]}
-                    rs_ = {json.dumps(x, sort_keys=True) for x in r["body"]}
-                    for x in sorted(ps - rs_)[:3]:
-                        print("   only python:", x[:400])
-                    for x in sorted(rs_ - ps)[:3]:
-                        print("   only rust:  ", x[:400])
-                elif p and r:
-                    print("   python body:", json.dumps(p["body"], sort_keys=True)[:400])
-                    print("   rust body:  ", json.dumps(r["body"], sort_keys=True)[:400])
-    print(f"\n{bad} of {max(len(py), len(rs))} requests differ")
+    for key in keys:
+        p, r = kp.get(key), kr.get(key)
+        if p == r:
+            continue
+        bad += 1
+        if bad > 12:
+            continue
+
+        def head(x: dict | None) -> str:
+            if x is None:
+                return "(none)"
+            b = x["body"]
+            n = len(b) if isinstance(b, list) else 1
+            return f'{x["method"]} {x["path"]} {x["query"]} rows={n}'
+
+        print(f"\n{key} differs\n  python: {head(p)}\n  rust:   {head(r)}")
+        if p and r and isinstance(p["body"], list) and isinstance(r["body"], list):
+            ps = {json.dumps(x, sort_keys=True) for x in p["body"]}
+            rs_ = {json.dumps(x, sort_keys=True) for x in r["body"]}
+            for x in sorted(ps - rs_)[:3]:
+                print("   only python:", x[:400])
+            for x in sorted(rs_ - ps)[:3]:
+                print("   only rust:  ", x[:400])
+        elif p and r:
+            print("   python:", json.dumps(p, sort_keys=True)[:400])
+            print("   rust:  ", json.dumps(r, sort_keys=True)[:400])
+    print(f"\n{bad} of {len(keys)} requests differ")
     return 1 if bad else 0
 
 
