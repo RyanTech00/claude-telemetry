@@ -3,7 +3,8 @@
 //! Same folders and file order as ccusage 20.1.2 (`rust/crates/ccusage-cli/src/home.rs`,
 //! `rust/adapters/claude/src/paths.rs`, `rust/adapters/common/src/walk.rs`).
 
-use crate::parse::{parse_line, Entry};
+use crate::dedupe::ResponseChains;
+use crate::parse::{classify, Entry, Line};
 use rayon::prelude::*;
 use std::collections::HashSet;
 use std::io::BufRead;
@@ -197,7 +198,8 @@ pub fn discover(roots: &[PathBuf]) -> Vec<FileInfo> {
         .collect()
 }
 
-/// Parse one file's lines in order.
+/// Parse one file's lines in order (`daily/read.rs: read_dedup_records`):
+/// usage entries, with a response key for those without a `requestId`.
 pub fn read_file(info: &FileInfo, index: u32) -> Vec<Entry> {
     let Ok(f) = std::fs::File::open(&info.path) else {
         return Vec::new();
@@ -205,14 +207,39 @@ pub fn read_file(info: &FileInfo, index: u32) -> Vec<Entry> {
     let mut reader = std::io::BufReader::with_capacity(1 << 20, f);
     let mut line = Vec::with_capacity(1 << 16);
     let mut out = Vec::new();
+    let mut chains = ResponseChains::new(info.path_session.clone());
     loop {
         line.clear();
         match reader.read_until(b'\n', &mut line) {
             Ok(0) | Err(_) => break,
-            Ok(_) => out.extend(parse_line(&line, &info.path_session, index)),
+            Ok(_) => read_line(&line, info, index, &mut chains, &mut out),
         }
     }
     out
+}
+
+fn read_line(
+    line: &[u8],
+    info: &FileInfo,
+    index: u32,
+    chains: &mut ResponseChains,
+    out: &mut Vec<Entry>,
+) {
+    match classify(line, &info.path_session, index) {
+        Line::NotUsage => chains.link(line, false),
+        Line::Malformed => chains.link(line, true),
+        Line::Skipped => {}
+        Line::Usage(mut entries) => {
+            let first = &entries[0];
+            if let (None, Some(msg)) = (&first.req, &first.msg) {
+                let resp = chains.response_key(line, &first.session, msg, &first.usage);
+                for e in &mut entries {
+                    e.resp = resp.clone();
+                }
+            }
+            out.extend(entries);
+        }
+    }
 }
 
 /// Every entry of every file, in (file path, line) order. Files are read in parallel.

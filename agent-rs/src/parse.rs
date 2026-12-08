@@ -6,7 +6,7 @@
 //! `null`, a timestamp with 6 fractional digits, an unknown `speed`) the line is
 //! skipped here too.
 
-use serde::de::{Deserialize, Deserializer};
+use serde::de::{Deserialize, DeserializeSeed, Deserializer};
 use serde::Deserialize as DeriveDeserialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -175,6 +175,10 @@ pub struct Entry {
     pub ts: i64,
     pub msg: Option<Arc<str>>,
     pub req: Option<Arc<str>>,
+    /// Response key (the `uuid` of the response's first content block), only
+    /// for lines with a `message.id` and no `requestId`. Set by the file
+    /// reader through `dedupe::ResponseChains`.
+    pub resp: Option<Arc<str>>,
     /// `sessionId`, else the session derived from the file path.
     pub session: Arc<str>,
     pub sidechain: bool,
@@ -322,14 +326,38 @@ fn usage_of(u: &RawUsage) -> Option<(Usage, bool)> {
     ))
 }
 
+/// What a line is to the reader (`daily/read.rs: admit`). Only the outcome
+/// matters for the response chains: a line that is not usage, or is usage that
+/// cannot be read, can still link blocks of one response; a `null` in a guarded
+/// field or a bad timestamp breaks the chain.
+#[derive(Debug)]
+pub enum Line {
+    /// No `"usage":{` in the line.
+    NotUsage,
+    /// Usage, but malformed (or token counts beyond u64).
+    Malformed,
+    /// An explicit `null` in a guarded field, or an invalid timestamp.
+    Skipped,
+    /// The response itself, then any advisor calls in it.
+    Usage(Vec<Entry>),
+}
+
 /// Entries of one line: the response itself, then any advisor calls in it.
 /// `path_session` is the session derived from the file path.
 pub fn parse_line(line: &[u8], path_session: &Arc<str>, file: u32) -> Vec<Entry> {
+    match classify(line, path_session, file) {
+        Line::Usage(entries) => entries,
+        _ => Vec::new(),
+    }
+}
+
+/// Classify one line and, for a usage line, build its entries.
+pub fn classify(line: &[u8], path_session: &Arc<str>, file: u32) -> Line {
     if !may_have_usage(line) {
-        return Vec::new();
+        return Line::NotUsage;
     }
     let Some(c) = decode(line) else {
-        return Vec::new();
+        return Line::Malformed;
     };
     let msg = &c.message;
     if msg.model.is_null()
@@ -340,21 +368,21 @@ pub fn parse_line(line: &[u8], path_session: &Arc<str>, file: u32) -> Vec<Entry>
         || c.cost_usd.is_null()
         || c.is_api_error.is_null()
     {
-        return Vec::new();
+        return Line::Skipped;
     }
     let Some((usage, has_advisor)) = usage_of(&msg.usage) else {
-        return Vec::new();
+        return Line::Skipped;
     };
     let Some(ts) = parse_timestamp(&c.timestamp) else {
-        return Vec::new();
+        return Line::Skipped;
     };
     let empty = |t: &Tri<String>| matches!(t, Tri::Val(s) if s.is_empty());
     if empty(&msg.model) || empty(&msg.id) || empty(&c.session_id) || empty(&c.request_id) {
-        return Vec::new();
+        return Line::Malformed;
     }
     if let Tri::Val(v) = &c.version {
         if !valid_version(v) {
-            return Vec::new();
+            return Line::Malformed;
         }
     }
     if usage
@@ -364,7 +392,7 @@ pub fn parse_line(line: &[u8], path_session: &Arc<str>, file: u32) -> Vec<Entry>
         .and_then(|s| s.checked_add(usage.cache_read))
         .is_none()
     {
-        return Vec::new();
+        return Line::Malformed;
     }
 
     let msg_id: Option<Arc<str>> = msg.id.clone().val().map(Arc::from);
@@ -380,6 +408,7 @@ pub fn parse_line(line: &[u8], path_session: &Arc<str>, file: u32) -> Vec<Entry>
         ts,
         msg: msg_id.clone(),
         req: req.clone(),
+        resp: None,
         session: session.clone(),
         sidechain,
         usage,
@@ -415,6 +444,7 @@ pub fn parse_line(line: &[u8], path_session: &Arc<str>, file: u32) -> Vec<Entry>
                         .as_ref()
                         .map(|m| Arc::from(format!("{m}:advisor:{n}"))),
                     req: req.clone(),
+                    resp: None,
                     session: session.clone(),
                     sidechain,
                     usage: u,
@@ -426,7 +456,266 @@ pub fn parse_line(line: &[u8], path_session: &Arc<str>, file: u32) -> Vec<Entry>
             }
         }
     }
-    out
+    Line::Usage(out)
+}
+
+/// The chain fields of a transcript line, read the way ccusage's full parse
+/// does (`daily/record/links.rs`): a string where a string is expected, else
+/// absent; a later duplicate key wins. Other members are skipped unread.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Links {
+    pub kind: Option<String>,
+    pub uuid: Option<String>,
+    pub parent: Option<String>,
+    pub session: Option<String>,
+    /// `message.usage` is present and not `null`.
+    pub has_usage: bool,
+    /// `message.content` when it is an array.
+    pub blocks: Option<Vec<BlockLinks>>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct BlockLinks {
+    pub kind: Option<String>,
+    pub id: Option<String>,
+    pub tool_use_id: Option<String>,
+}
+
+impl Links {
+    /// `tool_use` ids in `message.content`.
+    pub fn tool_uses(&self) -> Vec<&str> {
+        self.blocks
+            .iter()
+            .flatten()
+            .filter(|b| b.kind.as_deref() == Some("tool_use"))
+            .filter_map(|b| b.id.as_deref())
+            .collect()
+    }
+
+    /// For a `user` line: the `tool_use_id` of every block, when the content is
+    /// a non-empty array of `tool_result` blocks only. None otherwise.
+    pub fn answers(&self) -> Option<Vec<&str>> {
+        let blocks = self.blocks.as_ref().filter(|b| !b.is_empty())?;
+        blocks
+            .iter()
+            .map(|b| {
+                (b.kind.as_deref() == Some("tool_result"))
+                    .then_some(b.tool_use_id.as_deref())
+                    .flatten()
+            })
+            .collect()
+    }
+}
+
+/// Parse a line's chain fields. None when the line is not a JSON object.
+pub fn line_links(line: &[u8]) -> Option<Links> {
+    let mut de = serde_json::Deserializer::from_slice(line);
+    let links = links_de::LinksSeed.deserialize(&mut de).ok()??;
+    de.end().ok()?;
+    Some(links)
+}
+
+mod links_de {
+    use super::{BlockLinks, Links};
+    use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
+    use std::borrow::Cow;
+    use std::fmt;
+    use std::marker::PhantomData;
+
+    macro_rules! scalars_none {
+        ($($name:ident: $t:ty),*) => {
+            $(fn $name<E>(self, _: $t) -> Result<Self::Value, E> { Ok(None) })*
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(None)
+            }
+            fn visit_none<E>(self) -> Result<Self::Value, E> {
+                Ok(None)
+            }
+        };
+    }
+
+    fn drain_seq<'de, A: SeqAccess<'de>>(mut seq: A) -> Result<(), A::Error> {
+        while seq.next_element::<IgnoredAny>()?.is_some() {}
+        Ok(())
+    }
+
+    fn drain_map<'de, A: MapAccess<'de>>(mut map: A) -> Result<(), A::Error> {
+        while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+        Ok(())
+    }
+
+    /// Any value; `Some` only for a string.
+    struct AnyStr;
+
+    impl<'de> Visitor<'de> for AnyStr {
+        type Value = Option<String>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("any JSON value")
+        }
+        fn visit_str<E>(self, v: &str) -> Result<Self::Value, E> {
+            Ok(Some(v.to_string()))
+        }
+        fn visit_string<E>(self, v: String) -> Result<Self::Value, E> {
+            Ok(Some(v))
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+            drain_seq(seq).map(|()| None)
+        }
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            drain_map(map).map(|()| None)
+        }
+        scalars_none!(visit_bool: bool, visit_i64: i64, visit_u64: u64, visit_f64: f64);
+    }
+
+    impl<'de> DeserializeSeed<'de> for AnyStr {
+        type Value = Option<String>;
+        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_any(self)
+        }
+    }
+
+    /// An object read member by member; any other value is `None`.
+    trait Members: Default {
+        fn member<'de, A: MapAccess<'de>>(
+            &mut self,
+            key: &str,
+            map: &mut A,
+        ) -> Result<(), A::Error>;
+    }
+
+    struct Object<T>(PhantomData<T>);
+
+    fn object<T>() -> Object<T> {
+        Object(PhantomData)
+    }
+
+    impl<'de, T: Members> Visitor<'de> for Object<T> {
+        type Value = Option<T>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("any JSON value")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut out = T::default();
+            while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+                out.member(&key, &mut map)?;
+            }
+            Ok(Some(out))
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+            drain_seq(seq).map(|()| None)
+        }
+        scalars_none!(visit_bool: bool, visit_i64: i64, visit_u64: u64, visit_f64: f64, visit_str: &str);
+    }
+
+    impl<'de, T: Members> DeserializeSeed<'de> for Object<T> {
+        type Value = Option<T>;
+        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_any(self)
+        }
+    }
+
+    fn skip<'de, A: MapAccess<'de>>(map: &mut A) -> Result<(), A::Error> {
+        map.next_value::<IgnoredAny>().map(drop)
+    }
+
+    impl Members for BlockLinks {
+        fn member<'de, A: MapAccess<'de>>(
+            &mut self,
+            key: &str,
+            map: &mut A,
+        ) -> Result<(), A::Error> {
+            match key {
+                "type" => self.kind = map.next_value_seed(AnyStr)?,
+                "id" => self.id = map.next_value_seed(AnyStr)?,
+                "tool_use_id" => self.tool_use_id = map.next_value_seed(AnyStr)?,
+                _ => skip(map)?,
+            }
+            Ok(())
+        }
+    }
+
+    /// `message.content` when it is an array; a non-object element is a
+    /// block without fields.
+    struct Blocks;
+
+    impl<'de> Visitor<'de> for Blocks {
+        type Value = Option<Vec<BlockLinks>>;
+        fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+            f.write_str("any JSON value")
+        }
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(b) = seq.next_element_seed(object::<BlockLinks>())? {
+                out.push(b.unwrap_or_default());
+            }
+            Ok(Some(out))
+        }
+        fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+            drain_map(map).map(|()| None)
+        }
+        scalars_none!(visit_bool: bool, visit_i64: i64, visit_u64: u64, visit_f64: f64, visit_str: &str);
+    }
+
+    impl<'de> DeserializeSeed<'de> for Blocks {
+        type Value = Option<Vec<BlockLinks>>;
+        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_any(self)
+        }
+    }
+
+    #[derive(Default)]
+    struct Message {
+        has_usage: bool,
+        blocks: Option<Vec<BlockLinks>>,
+    }
+
+    impl Members for Message {
+        fn member<'de, A: MapAccess<'de>>(
+            &mut self,
+            key: &str,
+            map: &mut A,
+        ) -> Result<(), A::Error> {
+            match key {
+                "usage" => self.has_usage = map.next_value::<Option<IgnoredAny>>()?.is_some(),
+                "content" => self.blocks = map.next_value_seed(Blocks)?,
+                _ => skip(map)?,
+            }
+            Ok(())
+        }
+    }
+
+    impl Members for Links {
+        fn member<'de, A: MapAccess<'de>>(
+            &mut self,
+            key: &str,
+            map: &mut A,
+        ) -> Result<(), A::Error> {
+            match key {
+                "type" => self.kind = map.next_value_seed(AnyStr)?,
+                "uuid" => self.uuid = map.next_value_seed(AnyStr)?,
+                "parentUuid" => self.parent = map.next_value_seed(AnyStr)?,
+                "sessionId" => self.session = map.next_value_seed(AnyStr)?,
+                "message" => {
+                    let m = map
+                        .next_value_seed(object::<Message>())?
+                        .unwrap_or_default();
+                    self.has_usage = m.has_usage;
+                    self.blocks = m.blocks;
+                }
+                _ => skip(map)?,
+            }
+            Ok(())
+        }
+    }
+
+    pub(super) struct LinksSeed;
+
+    impl<'de> DeserializeSeed<'de> for LinksSeed {
+        type Value = Option<Links>;
+        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Self::Value, D::Error> {
+            d.deserialize_any(object::<Links>())
+        }
+    }
 }
 
 /// `YYYY-MM-DDTHH:MM:SS[.mmm](Z|±HH:MM)` -> epoch milliseconds. Exactly 3

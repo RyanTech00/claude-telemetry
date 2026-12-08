@@ -6,7 +6,48 @@ use cc_telemetry::{collect, parse::parse_timestamp};
 use std::path::PathBuf;
 
 fn roots() -> Vec<PathBuf> {
-    vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/projects")]
+    fixture("tests/fixtures/projects")
+}
+
+/// A fixture root; prices come from the embedded table only.
+fn fixture(dir: &str) -> Vec<PathBuf> {
+    std::env::set_var("CC_TELEMETRY_OFFLINE", "1");
+    vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(dir)]
+}
+
+/// Lines without a `requestId` (tests/fixtures/chain): content blocks of one
+/// response are joined through the uuid/parentUuid chain, tool results of the
+/// same response included; anything else starts a new response. ccusage
+/// 20.1.2 on the same folder (`CLAUDE_CONFIG_DIR=tests/fixtures/chain ccusage
+/// claude session --json --offline`): 1256 input, 83 output, 650 cache read,
+/// $0.008680000000000004, last activity 12:01:10; `claude blocks --json
+/// --offline`: one block of 14 entries.
+#[test]
+fn response_chains() {
+    let c = collect(&fixture("tests/fixtures/chain/projects"));
+    assert_eq!(c.files.len(), 2);
+    let out: Vec<u64> = c.priced.iter().map(|p| p.e.usage.output).collect();
+    // 1: three blocks and a tool result, once (largest copy). 2: a new prompt
+    // breaks the chain. 3: other input tokens. 4: a tool result for another
+    // response's tool. 5: a system line links. 6: a malformed line with usage
+    // does not, one without does. 7: an explicit null breaks it. 8: so does a
+    // line with a requestId. 9: no uuid: same timestamp only. The copy in
+    // sess-d.jsonl adds nothing.
+    assert_eq!(out, [40, 7, 1, 1, 2, 3, 1, 9, 1, 2, 1, 1, 6, 8]);
+    let s = report::sessions(&c.priced, &c.files);
+    assert_eq!(s.len(), 1);
+    let s = &s[0];
+    assert_eq!(
+        (s.input_tokens, s.output_tokens, s.cache_read_tokens),
+        (1256, 83, 650)
+    );
+    assert_eq!(s.cost_usd, 0.008680000000000004);
+    assert_eq!(
+        s.last_activity_at.as_deref(),
+        Some("2026-02-01T12:01:10.000Z")
+    );
+    let b = report::blocks(&c.priced, ts("2026-02-01T13:00:00.000Z"));
+    assert_eq!(b.iter().map(|b| b.entries).collect::<Vec<_>>(), [14]);
 }
 
 fn ts(s: &str) -> i64 {

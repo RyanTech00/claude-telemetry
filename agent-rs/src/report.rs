@@ -378,6 +378,7 @@ mod tests {
             ts,
             msg: None,
             req: None,
+            resp: None,
             session: Arc::from("s1"),
             sidechain: false,
             usage: Usage {
