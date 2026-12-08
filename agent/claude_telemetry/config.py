@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -56,14 +58,26 @@ def load_config() -> dict[str, Any]:
         raise FileNotFoundError(
             f"Config not found at {CONFIG_FILE}. Run 'cc-telemetry setup' first."
         )
-    with open(CONFIG_FILE) as f:
+    with open(CONFIG_FILE, encoding="utf-8") as f:
         return json.load(f)
 
 
 def save_config(config: dict[str, Any]) -> None:
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    with open(CONFIG_FILE, "w") as f:
+    # Write a temp file and swap it in: open(..., "w") truncates first, so the
+    # daemon could read a half-written file while the hook was saving.
+    tmp = CONFIG_FILE.with_name(f"{CONFIG_FILE.name}.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)
+    for attempt in range(5):
+        try:
+            os.replace(tmp, CONFIG_FILE)
+            return
+        except PermissionError:  # Windows: another process has the file open
+            if attempt == 4:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def update_last_sync(source: str, timestamp: str) -> None:

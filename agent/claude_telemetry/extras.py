@@ -18,14 +18,15 @@ def read_stats_cache(claude_dir: Path) -> StatsExtra | None:
     if not path.exists():
         return None
 
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         data = json.load(f)
 
+    longest = data.get("longestSession") or {}
     return StatsExtra(
         total_sessions=data.get("totalSessions"),
         total_messages=data.get("totalMessages"),
-        longest_session_messages=data.get("longestSessionMessages"),
-        longest_session_duration_ms=data.get("longestSessionDurationMs"),
+        longest_session_messages=longest.get("messageCount", data.get("longestSessionMessages")),
+        longest_session_duration_ms=longest.get("duration", data.get("longestSessionDurationMs")),
         first_session_date=data.get("firstSessionDate"),
         hour_counts=data.get("hourCounts"),
         daily_activity=data.get("dailyActivity"),

@@ -552,7 +552,7 @@ export function Settings() {
       <div className="card p-4">
         <h3 className="mb-2 text-sm font-medium">About</h3>
         <p className="text-xs text-slate-400">
-          Claude Telemetry v0.4.0
+          Claude Telemetry v{__APP_VERSION__}
         </p>
         <p className="mt-1 text-xs text-slate-500">
           Open-source centralized token usage tracking for Claude Code.

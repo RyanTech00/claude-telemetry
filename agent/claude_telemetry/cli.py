@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import json
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,7 @@ from .config import (
 )
 from .collector import collect_daily_usage, collect_session_usage, collect_rate_limits, collect_blocks_usage
 from .effort import collect_effort_usage, since_from_last_sync
+from .models import SyncResult
 from .extras import read_stats_cache, read_history_index
 
 
@@ -118,6 +120,12 @@ def _migrate_legacy_config() -> None:
                 click.echo(f"Migrated MCP key: claude-telemetry → cc-telemetry")
         except Exception:
             pass
+
+
+def _short_model(model: str) -> str:
+    """claude-opus-4-5-20251101 -> opus-4-5 (the old code kept only the last part, "5")."""
+    name = model.removeprefix("claude-")
+    return re.sub(r"-\d{8}$", "", name) or model
 
 
 @click.group()
@@ -388,7 +396,7 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
     if not force:
         last = config.get("last_sync", {}).get("daily_usage")
         if last:
-            since = last[:10].replace("-", "")
+            since = (since_from_last_sync(last) or "").replace("-", "") or None  # local date, 1 day margin
     daily = collect_daily_usage(since=since)
     click.echo(f" {len(daily)} records")
     if verbose:
@@ -397,13 +405,21 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
         if len(daily) > 5:
             click.echo(f"    ... and {len(daily) - 5} more")
 
-    result = sync_daily_usage(daily, machine_id, client, force=force)
-    click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
-    if result.errors:
+    failed = 0  # upsert errors: a sync with errors exits 1 so scripts can tell
+
+    def report(result: SyncResult) -> None:
+        nonlocal failed
+        click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
         for err in result.errors:
             click.echo(f"  ERROR: {err}", err=True)
+            failed += 1
+
+    report(sync_daily_usage(daily, machine_id, client, force=force))
 
     if daily_only:
+        if failed:
+            click.echo(f"\nDone with {failed} error(s).", err=True)
+            raise SystemExit(1)
         click.echo("\nDone (daily-only mode).")
         return
 
@@ -415,11 +431,7 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
         for s in sessions[:5]:
             click.echo(f"    {s.session_id[:40]} | {s.project} | ${s.cost_usd:.4f}")
 
-    result = sync_sessions(sessions, machine_id, client, force=force)
-    click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
-    if result.errors:
-        for err in result.errors:
-            click.echo(f"  ERROR: {err}", err=True)
+    report(sync_sessions(sessions, machine_id, client, force=force))
 
     # Effort usage (read directly from transcripts — not exposed by ccusage)
     click.echo("\n  Collecting effort usage...", nl=False)
@@ -431,11 +443,7 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
         for e in effort[:5]:
             click.echo(f"    {e.date} | {e.project} | {e.model} | {e.effort} | {e.total_tokens} tokens")
     if effort:
-        result = sync_effort_usage(effort, machine_id, client)
-        click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
-        if result.errors:
-            for err in result.errors:
-                click.echo(f"  ERROR: {err}", err=True)
+        report(sync_effort_usage(effort, machine_id, client))
 
     # Plan limits (Claude's usage source, else the status line log)
     click.echo("\n  Reading plan limits...", nl=False)
@@ -444,8 +452,7 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
         rl = rate_data[0]
         origin = "from Claude" if rl.source == "claude" else "from the status line"
         click.echo(f" 5h {rl.window_5h_percent}% · week {rl.window_1w_percent}% ({origin})")
-        result = sync_rate_limits(rate_data, machine_id, client)
-        click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
+        report(sync_rate_limits(rate_data, machine_id, client))
     else:
         click.echo(" none (log in to Claude Code with `claude` and /login, or run 'cc-telemetry setup-statusline')")
 
@@ -454,8 +461,7 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
     stats = read_stats_cache(claude_dir)
     if stats:
         click.echo(" found")
-        result = sync_stats_extra(stats, machine_id, client)
-        click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
+        report(sync_stats_extra(stats, machine_id, client))
     else:
         click.echo(" not found")
 
@@ -464,12 +470,11 @@ def sync(verbose: bool, daily_only: bool, force: bool) -> None:
     blocks = collect_blocks_usage()
     click.echo(f" {len(blocks)} blocks")
     if blocks:
-        result = sync_blocks(blocks, machine_id, client)
-        click.echo(f"  Upserted: {result.records_upserted} ({result.duration_ms}ms)")
-        if result.errors:
-            for err in result.errors:
-                click.echo(f"  ERROR: {err}", err=True)
+        report(sync_blocks(blocks, machine_id, client))
 
+    if failed:
+        click.echo(f"\nSync finished with {failed} error(s).", err=True)
+        raise SystemExit(1)
     click.echo("\nSync complete!")
 
 
@@ -865,7 +870,7 @@ def doctor() -> None:
         config = load_config()
         config_ok = bool(config.get("machine_id") and config.get("supabase_url"))
         name = config.get("machine_name", "?")
-        mid = config.get("machine_id", "?")[:8]
+        mid = (config.get("machine_id") or "?")[:8]
         _check("Config valid", config_ok, f"{name} ({mid}...)", "Run: cc-telemetry setup")
     except FileNotFoundError:
         _check("Config valid", False, hint="Run: cc-telemetry setup")
@@ -922,6 +927,17 @@ def doctor() -> None:
             pass
     _check("MCP server registered", mcp_ok,
            hint="Run: cc-telemetry setup-mcp")
+    if mcp_ok:
+        # Registered is not enough: v0.4.0 shipped a module that failed to import,
+        # so Claude Code showed the server as "connection closed".
+        try:
+            import importlib
+
+            importlib.import_module("claude_telemetry.mcp_server")
+            _check("MCP server starts", True, "")
+        except Exception as e:  # SyntaxError, missing mcp package, ...
+            _check("MCP server starts", False,
+                   hint=f"{type(e).__name__}: {str(e)[:60]} — Run: pip install -U cc-telemetry")
 
     # 8. Daemon running
     daemon_ok = False
@@ -1211,7 +1227,7 @@ def local(daily: bool, sessions: bool, projects: bool) -> None:
         click.echo(f"{'Session ID':40s} {'Project':25s} {'Models':20s} {'Cost':>10s}")
         click.echo("-" * 99)
         for s in records:
-            models = ", ".join(m.split("-")[-1] for m in s.models) if s.models else "?"
+            models = ", ".join(sorted({_short_model(m) for m in s.models})) if s.models else "?"
             click.echo(
                 f"{s.session_id[:40]:40s} {s.project[:25]:25s} "
                 f"{models[:20]:20s} ${s.cost_usd:>9.4f}"
@@ -1231,7 +1247,7 @@ def local(daily: bool, sessions: bool, projects: bool) -> None:
         click.echo(f"{'Project':35s} {'Tokens':>12s} {'Cost':>10s} {'Models'}")
         click.echo("-" * 90)
         for proj, data in sorted(project_totals.items(), key=lambda x: x[1]["cost"], reverse=True):
-            models = ", ".join(m.split("-")[-1] for m in data["models"])
+            models = ", ".join(sorted({_short_model(m) for m in data["models"]}))
             click.echo(
                 f"{proj[:35]:35s} {data['tokens']:>12,d} "
                 f"${data['cost']:>9.4f} {models}"

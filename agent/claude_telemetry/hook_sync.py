@@ -84,7 +84,7 @@ def _run_hook_sync(config: dict[str, Any], logger: logging.Logger) -> None:
     since = None
     last = config.get("last_sync", {}).get("daily_usage")
     if last:
-        since = last[:10].replace("-", "")
+        since = (since_from_last_sync(last) or "").replace("-", "") or None  # local date, 1 day margin
     daily = collect_daily_usage(since=since)
     r = sync_daily_usage(daily, machine_id, client)
     results["daily_usage"] = r.records_upserted
