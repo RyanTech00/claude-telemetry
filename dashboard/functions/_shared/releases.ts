@@ -13,6 +13,8 @@ export interface Release {
 export interface ReleaseEnv {
   /** owner/name of the repository whose releases to follow (forks set their own) */
   GITHUB_REPO?: string;
+  /** optional GitHub token (no scopes needed): 5,000 API requests an hour instead of 60 per IP */
+  GITHUB_TOKEN?: string;
 }
 
 export const DEFAULT_REPO = "RyanTech00/claude-telemetry";
@@ -36,37 +38,100 @@ function repoOf(env: ReleaseEnv): string {
   return r && /^[\w.-]+\/[\w.-]+$/.test(r) ? r : DEFAULT_REPO;
 }
 
-/** The newest published (non-draft, non-prerelease) release, cached for an hour. null if none or unreachable. */
-export async function latestRelease(env: ReleaseEnv): Promise<Release | null> {
-  const url = `https://api.github.com/repos/${repoOf(env)}/releases/latest`;
-  const cache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
-  try {
-    let res = cache ? await cache.match(url) : undefined;
-    if (!res) {
-      res = await fetch(url, {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": "cc-telemetry-dashboard" },
-      });
-      if (res.ok && cache) {
-        const copy = new Response(res.clone().body, res);
-        copy.headers.set("Cache-Control", `max-age=${CACHE_S}`);
-        await cache.put(url, copy);
-      }
-    }
-    if (!res.ok) return null;
-    const r = (await res.json()) as { tag_name?: unknown; name?: unknown; html_url?: unknown; published_at?: unknown; body?: unknown };
-    const m = typeof r.tag_name === "string" ? VERSION.exec(r.tag_name) : null;
-    if (!m) return null;
-    const htmlUrl = typeof r.html_url === "string" && r.html_url.startsWith("https://github.com/") ? r.html_url : `https://github.com/${repoOf(env)}/releases`;
+const decodeXml = (s: string) =>
+  s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&");
+
+/** Release notes HTML from the feed, reduced to the headings and list items highlights() reads. */
+function feedNotes(html: string): string {
+  const text = (h: string) =>
+    decodeXml(
+      h
+        .replace(/<strong>([\s\S]*?)<\/strong>/g, "**$1**")
+        .replace(/<code>([\s\S]*?)<\/code>/g, "`$1`")
+        .replace(/<[^>]+>/g, ""),
+    ).replace(/\s+/g, " ").trim();
+  const out: string[] = [];
+  for (const [, tag, inner] of html.matchAll(/<(h[1-6]|li)>([\s\S]*?)<\/\1>/g)) {
+    out.push(tag === "li" ? `- ${text(inner)}` : `## ${text(inner)}`);
+  }
+  return out.join("\n");
+}
+
+/**
+ * Fallback when the API refuses: the public releases feed, which has no API rate limit.
+ * Anonymous API calls get 60 an hour per IP, and Cloudflare shares its IPs (and the
+ * Cache API does nothing on *.pages.dev), so the API alone often failed and Settings
+ * showed "Couldn't check GitHub". Its notes are HTML, kept as headings and list items.
+ */
+async function latestFromFeed(env: ReleaseEnv): Promise<Release | null> {
+  const repo = repoOf(env);
+  const res = await fetch(`https://github.com/${repo}/releases.atom`, {
+    headers: { Accept: "application/atom+xml", "User-Agent": "cc-telemetry-dashboard" },
+  });
+  if (!res.ok) return null;
+  const xml = await res.text();
+  for (const [, entry] of xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+    const href = /<link[^>]*href="(https:\/\/github\.com\/[^"]+\/releases\/tag\/([^"]+))"/.exec(entry);
+    const m = href ? VERSION.exec(decodeURIComponent(href[2])) : null;
+    if (!href || !m) continue; // pre-releases such as v0.5.0-rc.1 don't match
+    const title = /<title>([\s\S]*?)<\/title>/.exec(entry)?.[1]?.trim();
+    const updated = /<updated>([^<]+)<\/updated>/.exec(entry)?.[1] ?? null;
+    const content = /<content[^>]*>([\s\S]*?)<\/content>/.exec(entry)?.[1];
     return {
       version: m[1],
-      name: typeof r.name === "string" && r.name ? r.name : `v${m[1]}`,
-      url: htmlUrl,
-      published_at: typeof r.published_at === "string" ? r.published_at : null,
-      body: typeof r.body === "string" ? r.body : "",
+      name: title ? decodeXml(title) : `v${m[1]}`,
+      url: href[1],
+      published_at: updated,
+      body: content ? feedNotes(decodeXml(content)) : "",
     };
-  } catch {
-    return null;
   }
+  return null;
+}
+
+/** The newest published (non-draft, non-prerelease) release, cached for an hour. null if none or unreachable. */
+export async function latestRelease(env: ReleaseEnv): Promise<Release | null> {
+  try {
+    return (await latestFromApi(env)) ?? (await latestFromFeed(env));
+  } catch {
+    try {
+      return await latestFromFeed(env);
+    } catch {
+      return null;
+    }
+  }
+}
+
+async function latestFromApi(env: ReleaseEnv): Promise<Release | null> {
+  const url = `https://api.github.com/repos/${repoOf(env)}/releases/latest`;
+  const cache = typeof caches !== "undefined" ? (caches as unknown as { default?: Cache }).default : undefined;
+  const token = env.GITHUB_TOKEN?.trim();
+  let res = cache ? await cache.match(url) : undefined;
+  if (!res) {
+    res = await fetch(url, {
+      headers: {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "cc-telemetry-dashboard",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (res.ok && cache) {
+      const copy = new Response(res.clone().body, res);
+      copy.headers.set("Cache-Control", `max-age=${CACHE_S}`);
+      await cache.put(url, copy);
+    }
+  }
+  if (!res.ok) return null;
+  const r = (await res.json()) as { tag_name?: unknown; name?: unknown; html_url?: unknown; published_at?: unknown; body?: unknown };
+  const m = typeof r.tag_name === "string" ? VERSION.exec(r.tag_name) : null;
+  if (!m) return null;
+  const htmlUrl = typeof r.html_url === "string" && r.html_url.startsWith("https://github.com/") ? r.html_url : `https://github.com/${repoOf(env)}/releases`;
+  return {
+    version: m[1],
+    name: typeof r.name === "string" && r.name ? r.name : `v${m[1]}`,
+    url: htmlUrl,
+    published_at: typeof r.published_at === "string" ? r.published_at : null,
+    body: typeof r.body === "string" ? r.body : "",
+  };
 }
 
 export function escapeHtml(s: string): string {
