@@ -60,8 +60,8 @@ On the development PC (250 files, 1.6 GB of logs, 2026-12-08):
 
 Each release (tag `v<version>`, built by `.github/workflows/release-agent.yml`)
 ships one program per target as GitHub release assets:
-`cc-telemetry-<target>[.exe]`, on Windows also `cc-telemetryw-<target>.exe`
-(the same program without a console window, for the logon task), plus
+`cc-telemetry-<target>[.exe]` and `cc-telemetryw-<target>[.exe]` (the same
+program; on Windows it has no console window, for the logon task), plus
 `install.sh`, `install.ps1` and `SHA256SUMS`. Targets:
 `x86_64-pc-windows-msvc`, `aarch64-pc-windows-msvc`, `x86_64-apple-darwin`,
 `aarch64-apple-darwin`, `x86_64-unknown-linux-musl`,
@@ -85,6 +85,10 @@ line, or use `| sh -s -- --version 0.5.0`. Both scripts also take a custom folde
 (`-InstallDir` / `--dir`), `-NoModifyPath` / `--no-modify-path`, local release
 files (`-FromDir` / `--from-dir`) and a dry run (`-DryRun` or `-WhatIf` /
 `--dry-run`). Sources: `install/`.
+
+**Cargo** (0.5.0 and later). `cargo binstall cc-telemetry` downloads the
+release programs above for your target; `cargo install cc-telemetry` builds
+them from crates.io. Both put them in `~/.cargo/bin`.
 
 **pip** (`pip install cc-telemetry`, 0.5.0 and later). These are platform wheels with no
 dependencies (`Requires-Python >=3.8`) that put the program into the Python

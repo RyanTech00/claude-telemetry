@@ -2,10 +2,32 @@
 name = "cc-telemetry"
 version = "0.5.0"
 edition = "2021"
-description = "Claude Code usage tracker agent (Rust rewrite of the Python cc-telemetry agent)"
+description = "Claude Code usage tracker: reads the local Claude Code logs, prices them like ccusage and syncs them to your Supabase"
 license = "MIT"
 repository = "https://github.com/RyanTech00/claude-telemetry"
-publish = false
+readme = "README.md"
+keywords = ["claude", "claude-code", "telemetry", "usage", "supabase"]
+categories = ["command-line-utilities", "development-tools"]
+# What crates.io gets: the sources, the price table, the tests and their
+# fixtures. The release tooling and the parity scripts stay in the repository.
+include = [
+    "/src/**",
+    "/data/**",
+    "/tests/**",
+    "/examples/**",
+    "/Cargo.toml",
+    "/Cargo.lock",
+    "/README.md",
+    "/PLAN.md",
+    "/LICENSE",
+]
+
+# cargo binstall cc-telemetry: the release assets are the bare programs,
+# one per binary and target (cc-telemetry-<target>[.exe],
+# cc-telemetryw-<target>[.exe]), checked by cargo-binstall instead of built.
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ bin }-{ target }{ archive-suffix }"
+pkg-fmt = "bin"
 
 [[bin]]
 name = "cc-telemetry"

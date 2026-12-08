@@ -1,20 +1,22 @@
 # Release of the native agent (agent-rs/).
 #
 # On a tag v<version> (it must equal the version in agent-rs/Cargo.toml):
-#   1. cargo test, and the packaging tests;
-#   2. build cc-telemetry for every target (cc-telemetryw.exe too on Windows);
-#   3. release assets: cc-telemetry-<target>[.exe], cc-telemetryw-<target>.exe,
+#   1. cargo test, the packaging tests and cargo publish --dry-run;
+#   2. build cc-telemetry and cc-telemetryw for every target;
+#   3. release assets: cc-telemetry-<target>[.exe], cc-telemetryw-<target>[.exe],
 #      install.sh, install.ps1 and SHA256SUMS; the install scripts are tried
 #      against them on Linux, macOS and Windows;
 #   4. one PyPI wheel per target (the binary + the claude_telemetry shim, no
 #      dependencies), installed and run on Linux, macOS and Windows;
-#   5. the GitHub release, then PyPI (trusted publishing).
+#   5. the GitHub release, then PyPI and crates.io (both trusted publishing,
+#      no stored token). cargo binstall reads the release assets of step 3.
 #
 # Run by hand (workflow_dispatch) it is a dry run: steps 1-4 only, the
 # assets and wheels are kept as workflow artifacts, nothing is published.
 #
 # PyPI side: the trusted publisher for cc-telemetry must list this workflow
-# (release-agent.yml) with environment "pypi".
+# (release-agent.yml) with environment "pypi". crates.io side: the same, with
+# environment "crates-io".
 
 name: Release agent
 
@@ -87,6 +89,10 @@ jobs:
           python-version: '3.12'
       - name: Packaging tests
         run: python -m unittest discover -s agent-rs/packaging/tests -v
+      - name: cargo publish --dry-run
+        if: runner.os == 'Linux'
+        working-directory: agent-rs
+        run: cargo publish --dry-run --locked
 
   build:
     name: Build ${{ matrix.target }}
@@ -155,7 +161,10 @@ jobs:
               cp "$src/cc-telemetry.exe" "out/cc-telemetry-$t.exe"
               cp "$src/cc-telemetryw.exe" "out/cc-telemetryw-$t.exe" ;;
             *)
-              cp "$src/cc-telemetry" "out/cc-telemetry-$t" ;;
+              # cc-telemetryw is the same program here; shipped so that
+              # cargo binstall finds every binary of the crate.
+              cp "$src/cc-telemetry" "out/cc-telemetry-$t"
+              cp "$src/cc-telemetryw" "out/cc-telemetryw-$t" ;;
           esac
           ls -l out
           if command -v file >/dev/null; then file out/*; fi
@@ -197,7 +206,7 @@ jobs:
           sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
           mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
           cat SHA256SUMS
-          [ "$(wc -l < SHA256SUMS)" -eq 10 ]  # 8 binaries + 2 scripts
+          [ "$(wc -l < SHA256SUMS)" -eq 14 ]  # 12 binaries + 2 scripts
       - uses: actions/upload-artifact@v4
         with:
           name: release-assets
@@ -358,3 +367,27 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: dist/
+
+  crates-io:
+    name: crates.io
+    needs: [meta, release]
+    if: needs.meta.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: crates-io
+      url: https://crates.io/crates/cc-telemetry/${{ needs.meta.outputs.version }}
+    permissions:
+      contents: read
+      id-token: write  # trusted publishing
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: rust-lang/crates-io-auth-action@v1
+        id: auth
+      - name: cargo publish
+        working-directory: agent-rs
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked
