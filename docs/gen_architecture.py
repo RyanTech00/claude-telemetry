@@ -4,7 +4,7 @@ Dark by default, light through prefers-color-scheme (GitHub follows the
 reader's theme)."""
 import sys
 
-W, H = 960, 566
+W, H = 960, 620
 out: list[str] = []
 a = out.append
 
@@ -62,6 +62,7 @@ a('''  <style>
     .chip-t-gray { font-size: 10.5px; fill: #8b949e; }
     .chip-t-orange { font-size: 10.5px; fill: #ffa657; }
     .dot-ok { fill: #3fb950; }
+    .sep { stroke: #30363d; stroke-width: 1; }
     @media (prefers-color-scheme: light) {
       .title, .h { fill: #1f2328; }
       .row { fill: #31363c; }
@@ -69,7 +70,7 @@ a('''  <style>
       .cap { fill: #818b98; }
       .panel { fill: #f6f8fa; stroke: #d1d9e0; }
       .card, .agent, .bar { fill: #ffffff; }
-      .card, .bar { stroke: #d1d9e0; }
+      .card, .bar, .sep { stroke: #d1d9e0; }
       .chip-t-blue { fill: #0969da; }
       .chip-t-green { fill: #1a7f37; }
       .chip-t-amber { fill: #9a6700; }
@@ -98,7 +99,7 @@ a('''  <style>
   </defs>
 ''')
 
-TOP, PH = 16, 480
+TOP, PH = 16, 536
 
 # ── Column 1: each PC ──────────────────────────────────────────────
 X1, W1 = 16, 292
@@ -116,7 +117,7 @@ for i, (s, t) in enumerate((("hooks", "blue"), ("status line", "amber"), ("MCP",
 a(f'  <line x1="{cx + cw/2}" y1="196" x2="{cx + cw/2}" y2="222" stroke="#3fb950" stroke-width="1.5" marker-end="url(#ag)"/>')
 text(cx + cw / 2 + 10, 213, "logs + events", "sub")
 
-card(cx, 228, cw, 196, "agent")
+card(cx, 228, cw, 252, "agent")
 text(cx + 16, 254, "cc-telemetry agent", "h")
 chip(cx + cw - 98, 240, 82, "Rust · ~3 MB", "orange", h=20)
 rows = [
@@ -124,22 +125,27 @@ rows = [
     "Same numbers as ccusage",
     "Syncs after every answer (hooks)",
     "Daemon as backup, every 60 min",
-    "Watches the plan limits (5 h, week)",
-    "Updates itself from the dashboard",
+    "Plan limits as the Claude app shows them",
+    "Updates itself (dashboard or Telegram)",
+    "MCP server for Claude Code (12 tools)",
 ]
 for i, r in enumerate(rows):
     y = 284 + i * 22
     a(f'  <circle cx="{cx + 22}" cy="{y - 4}" r="2.6" fill="url(#rust)"/>')
     text(cx + 32, y, r, "row")
 
+# install
+a(f'  <line x1="{cx + 16}" y1="438" x2="{cx + cw - 16}" y2="438" class="sep"/>')
+text(cx + 16, 460, "Install: pip · cargo · one-line script", "sub")
+
 # fleet
 fw = (cw - 3 * 8) / 4
 for i, s in enumerate(("PC 1", "PC 2", "PC 3", "PC N")):
     x = cx + i * (fw + 8)
-    a(f'  <rect class="card" x="{x}" y="440" width="{fw}" height="28" rx="8"/>')
+    a(f'  <rect class="card" x="{x}" y="496" width="{fw}" height="28" rx="8"/>')
     col = "#3fb950" if i < 2 else ("#58a6ff" if i == 2 else "#6e7681")
-    a(f'  <circle cx="{x + 14}" cy="454" r="4" fill="{col}"/>')
-    text(x + 24, 458, s, "row")
+    a(f'  <circle cx="{x + 14}" cy="510" r="4" fill="{col}"/>')
+    text(x + 24, 514, s, "row")
 
 # ── Column 2: Supabase ─────────────────────────────────────────────
 X2, W2 = 368, 252
@@ -169,48 +175,57 @@ y = group(y + 16, "LIMITS", ["rate_limits", "stats_extra"], "amber")
 y = group(y + 16, "FLEET", ["machines", "sync_log", "agent_updates", "machine_owners"], "green")
 y = group(y + 16, "ACCOUNTS", ["users", "user_preferences", "notification_history", "retention_settings"], "purple")
 
-tags = [("RLS", "green"), ("Auth", "amber"), ("RPC", "blue"), ("pg_cron", "gray")]
+tags = [("RLS", "green"), ("Auth", "amber"), ("RPC", "blue")]
 tx = gx
 for s, t in tags:
     w = 14 + len(s) * 6.6
-    chip(tx, 440, w, s, t, h=22)
+    chip(tx, 446, w, s, t, h=22)
     tx += w + 8
-text(gx, 482, "Daily retention keeps it in the free tier", "sub")
+text(gx, 494, "Both sign-ins end in a Supabase session", "sub")
+text(gx, 512, "Migrations applied from the dashboard", "sub")
+text(gx, 530, "A retention policy keeps it in the free tier", "sub")
 
 # ── Column 3: Cloudflare ───────────────────────────────────────────
 X3, W3 = 680, 264
 panel(X3, TOP, W3, PH, "Cloudflare Pages", "Static site + Functions · free", "#f38020")
 kx, kw = X3 + 18, W3 - 36
 
-card(kx, 88, kw, 78)
+card(kx, 88, kw, 96)
 text(kx + 16, 112, "Pages Functions", "h")
 text(kx + 16, 132, "/api/* proxy — the keys stay here", "sub")
-text(kx + 16, 150, "Cron: budget and limit alerts", "sub")
+text(kx + 16, 150, "Cron: alerts and daily retention", "sub")
+text(kx + 16, 168, "Telegram bot: login codes, buttons", "sub")
 
-a(f'  <line x1="{kx + kw/2}" y1="198" x2="{kx + kw/2}" y2="170" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#ab)"/>')
-text(kx + kw / 2 + 10, 189, "fetch /api", "sub")
+a(f'  <line x1="{kx + kw/2}" y1="214" x2="{kx + kw/2}" y2="188" stroke="#58a6ff" stroke-width="1.5" marker-end="url(#ab)"/>')
+text(kx + kw / 2 + 10, 205, "fetch /api", "sub")
 
-card(kx, 204, kw, 170)
-text(kx + 16, 228, "React dashboard", "h")
-text(kx + 16, 246, "Recharts · Tailwind · light and dark", "sub")
+card(kx, 218, kw, 166)
+text(kx + 16, 242, "React dashboard", "h")
+text(kx + 16, 260, "Recharts · Tailwind · light and dark", "sub")
 pages = ["Overview", "Daily", "Sessions", "Projects", "Models", "Blocks",
          "Limits", "Insights", "Machines", "Deploy", "Settings"]
 pw = (kw - 32 - 12) / 3
 for i, p in enumerate(pages):
     col, row = i % 3, i // 3
-    chip(kx + 16 + col * (pw + 6), 258 + row * 27, pw, p, "gray", h=21)
+    chip(kx + 16 + col * (pw + 6), 272 + row * 26, pw, p, "gray", h=21)
 
-card(kx, 388, kw, 62)
-text(kx + 16, 410, "Alerts", "h")
-text(kx + 64, 410, "budgets · limits · releases", "sub")
+card(kx, 396, kw, 62)
+text(kx + 16, 418, "Sign in", "h")
+text(kx + 70, 418, "no passwords", "sub")
+nx = kx + 16
+for s_, t in (("Telegram code", "blue"), ("email link", "gray")):
+    w = 22 + len(s_) * 6.2
+    chip(nx, 428, w, s_, t, h=20)
+    nx += w + 6
+
+card(kx, 470, kw, 62)
+text(kx + 16, 492, "Alerts", "h")
+text(kx + 64, 492, "budgets · limits · releases", "sub")
 nx = kx + 16
 for s_, t in (("Telegram", "blue"), ("Discord", "purple"), ("Slack", "green")):
     w = 18 + len(s_) * 6.2
-    chip(nx, 420, w, s_, t, h=20)
+    chip(nx, 502, w, s_, t, h=20)
     nx += w + 6
-
-chip(kx, 462, 108, "zero exposed keys", "orange", h=22)
-chip(kx + 116, 462, kw - 116, "passwordless login", "gray", h=22)
 
 # ── Arrows between columns ─────────────────────────────────────────
 ax1 = X1 + W1 - 18      # agent card right edge
@@ -231,9 +246,15 @@ a(f'  <line x1="{fx}" y1="127" x2="{sx}" y2="127" stroke="#d29922" stroke-width=
 text((fx + sx) / 2, 118, "service key", "lbl", "middle", ' fill="#d29922"')
 text((fx + sx) / 2, 145, "server-side", "lbl", "middle", ' fill="#d29922"')
 
+# Sign in -> Supabase Auth (a session from the admin API or the email link)
+ex = X3 + 18
+ux = X2 + W2 - 14
+a(f'  <path d="M{ex} 427 C {ex - 30} 427, {ux + 30} 457, {ux} 457" stroke="#d29922" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aa)"/>')
+text((ex + ux) / 2, 432, "session", "lbl", "middle", ' fill="#d29922"')
+
 # ── Bottom bar ─────────────────────────────────────────────────────
 a(f'  <rect class="bar" x="16" y="{TOP + PH + 18}" width="{W - 32}" height="34" rx="10"/>')
-text(W / 2, TOP + PH + 39, "The agent reads and prices the logs itself  ·  secrets live only on the server  ·  one dashboard for every PC", "sub", "middle")
+text(W / 2, TOP + PH + 39, "One native binary per PC  ·  zero keys in the browser  ·  one dashboard for every PC", "sub", "middle")
 a("</svg>")
 
 open(sys.argv[1], "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")
