@@ -155,8 +155,8 @@ async function sendCode(cfg: TelegramConfig, code: string): Promise<boolean> {
         chat_id: cfg.chat_id,
         parse_mode: "HTML",
         text:
-          `<b>Claude Telemetry sign-in code</b>\n\n<code>${code}</code>\n\n` +
-          "Valid for 5 minutes. If you didn't try to sign in, ignore this message.",
+          `🔐 <b>Sign-in code</b>\n\n<code>${code}</code>\n\n` +
+          "Tap the code to copy it. It works for 5 minutes. If you didn't try to sign in to Claude Telemetry, ignore this message.",
       }),
     });
     return res.ok;

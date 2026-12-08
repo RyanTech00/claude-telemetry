@@ -110,7 +110,20 @@ export function TelegramSetup() {
             <p className="truncate text-[11px] text-slate-500">
               Alerts go to {status.chat_name ?? "you"} via @{status.bot_username}
             </p>
-            <p className="text-[11px] text-slate-500">You can also sign in with a code from this bot.</p>
+            <p className="text-[11px] text-slate-500">
+              You can also sign in with a code from this bot, and ask it{" "}
+              <code className="text-slate-400">/status</code>, <code className="text-slate-400">/limits</code>,{" "}
+              <code className="text-slate-400">/today</code> or <code className="text-slate-400">/mute 2h</code>.
+            </p>
+            {status.enabled && status.muted_until && (
+              <p className="text-[11px] text-amber-400">
+                Muted from the chat until {new Date(status.muted_until).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}.
+                Send /unmute to the bot to turn alerts back on.
+              </p>
+            )}
+            {!status.enabled && status.last_error && (
+              <p className="text-[11px] text-rose-400">Alerts stopped: {status.last_error.message}</p>
+            )}
           </div>
           <label className="ml-auto flex cursor-pointer items-center gap-2 text-[11px] text-slate-400">
             <input
@@ -126,7 +139,7 @@ export function TelegramSetup() {
         <div className="mt-3 flex gap-2">
           <button
             onClick={async () => {
-              if (await run("test")) setNote("Test message sent. Check Telegram.");
+              if (await run("test")) setNote("Test alert sent. Check Telegram.");
             }}
             disabled={busy}
             className="rounded-lg border border-white/[0.08] px-3 py-1.5 text-xs text-slate-300 hover:bg-white/[0.04] disabled:opacity-50"

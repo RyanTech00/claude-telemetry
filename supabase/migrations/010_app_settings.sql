@@ -1,4 +1,4 @@
--- 010: settings the dashboard and the agents share.
+-- 010: settings the dashboard and the agents share; sync_log locked down.
 --
 -- Alerts, release notices and the daily retention run used to need an
 -- external scheduler calling /api/cron-check-notifications every 15 minutes.
@@ -22,3 +22,9 @@ ON CONFLICT (key) DO NOTHING;
 -- Only the service key (dashboard functions and agents) touches it.
 ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON app_settings FROM anon, authenticated;
+
+-- sync_log never had row-level security (001 left it out), so anyone with the
+-- project's public anon key could read, change or delete it through the API.
+-- The agents write it with the service key, which bypasses RLS: nothing breaks.
+ALTER TABLE sync_log ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON sync_log FROM anon, authenticated;

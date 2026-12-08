@@ -76,6 +76,24 @@ export function readingTime(row: Record<string, unknown> | undefined): number | 
   return checked != null && checked > taken ? checked : taken;
 }
 
+/**
+ * The newest reading among these, by when it was last confirmed: a machine whose
+ * agent keeps checking can hold an older row that is more recent than another
+ * machine's last write. The limits are the account's, so the freshest one wins.
+ */
+export function pickLatest(rows: Array<Record<string, unknown>>): Record<string, unknown> | null {
+  let best: Record<string, unknown> | null = null;
+  let bestAt = -Infinity;
+  for (const r of rows) {
+    const at = readingTime(r);
+    if (at != null && at > bestAt) {
+      best = r;
+      bestAt = at;
+    }
+  }
+  return best;
+}
+
 export function rateLimitView(row: Record<string, unknown> | undefined, now = Date.now()): RateLimitView {
   if (!row) return EMPTY;
   const t = readingTime(row);

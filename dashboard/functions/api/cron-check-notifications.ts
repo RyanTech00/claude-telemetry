@@ -1,27 +1,35 @@
 /**
  * POST /api/cron-check-notifications
  *
- * Runs every 15 min: from the agents (POST /api/agent-check, from 0.5.1), or
- * from an external scheduler with the X-Cron-Secret header. Checks:
- *   1. Any project at 90%+ of monthly budget
- *   2. Rate limit (5h or weekly) at 90%+
- *   3. The Claude plan: renews in 3 days / within a day (one reminder each per
- *      renewal), or has a payment problem, is paused or no longer active.
- *   4. A new release is out (once per release), with an "Update agents now"
- *      button on Telegram.
+ * The alert checks. From 0.5.1 the agents ask for them (POST /api/agent-check,
+ * at most once every 10 minutes); an external scheduler can still call this
+ * with the X-Cron-Secret header. Checks (see _shared/alerts.ts for the wording):
+ *   1. A project at 90% / 100% of its monthly budget (calendar month)
+ *   2. A plan limit (5-hour, weekly, a model's weekly) at 90% / 100%
+ *   3. The Claude plan: renews in 3 days / within a day, or has a payment
+ *      problem, is paused or no longer active
+ *   4. A new release is out, with an "Update agents now" button on Telegram
  *
- * Sends webhook and Telegram alerts. Max 1 per type per day.
+ * Each alert goes out once per channel (webhook, Telegram): a channel that
+ * failed gets it on a later run, and one that refuses for good (deleted webhook,
+ * blocked bot) is turned off with the reason shown in Settings. Telegram can be
+ * muted for a while from the chat.
  *
  * Also runs the data retention policy (migration 007). apply_retention() is a
  * no-op unless it last ran more than 20 h ago, so this runs it once a day.
- * Protected by X-Cron-Secret header.
  */
 
-import { nextRenewal, parseSubscription, subscriptionProblem, untilLabel } from "../../src/lib/subscription";
+import { rateLimitView } from "../../src/lib/rateLimits";
+import { parseSubscription } from "../../src/lib/subscription";
 import { DASHBOARD_VERSION } from "../_shared/version.generated";
 import { loadMachines } from "../_shared/agentUpdates";
 import { compareVersions, latestRelease, releaseMessage, type Release } from "../_shared/releases";
-import { ensureWebhook } from "../_shared/telegramWebhook";
+import { ensureWebhook, saveTelegram, type TelegramConfig } from "../_shared/telegramWebhook";
+import { sendTelegramMessage, sendWebhook, toTelegram, zoneOf, dayIn, type Alert, type SendResult } from "../_shared/alertFormat";
+import { budgetAlerts, limitAlerts, subscriptionAlerts } from "../_shared/alerts";
+import { latestLimits } from "../_shared/telegramCommands";
+
+export { RESET_TIP } from "../_shared/alerts";
 
 export interface Env {
   SUPABASE_URL: string;
@@ -30,16 +38,14 @@ export interface Env {
   GITHUB_REPO?: string;
 }
 
-interface NotifPrefs {
+export interface NotifPrefs {
   webhook_url: string | null;
   webhook_enabled: boolean;
   types: { project_budget: boolean; rate_limit: boolean; subscription?: boolean; release?: boolean };
-}
-
-interface TelegramConfig {
-  bot_token?: string | null;
-  chat_id?: number | null;
-  enabled?: boolean;
+  /** The browser's IANA zone, saved by Settings: dates in alerts are in it. */
+  time_zone?: string | null;
+  /** Set when the webhook refused for good (deleted); cleared on Save. */
+  webhook_error?: { at: string; message: string } | null;
 }
 
 interface UserRow {
@@ -49,206 +55,103 @@ interface UserRow {
   telegram?: TelegramConfig | null;
 }
 
-interface Alert {
-  type: string;
-  title: string;
-  description: string;
-  fields: Array<{ name: string; value: string; inline: boolean }>;
-  color: number;
-  url_path: string;
-  /** Telegram gets this text and these buttons instead of the generic layout. */
-  telegram?: { text: string; reply_markup?: unknown };
-}
+const KEY_HEADERS = (env: Env) => ({
+  apikey: env.SUPABASE_SERVICE_KEY,
+  Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
+});
 
 async function supabaseGet(env: Env, path: string): Promise<unknown> {
-  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, {
-    headers: {
-      apikey: env.SUPABASE_SERVICE_KEY,
-      Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
-    },
-  });
-  return res.json();
+  const res = await fetch(`${env.SUPABASE_URL}/rest/v1/${path}`, { headers: KEY_HEADERS(env) });
+  return res.ok ? res.json() : null;
 }
 
 async function supabaseRpc(env: Env, fn: string, params: Record<string, unknown>): Promise<unknown> {
   const res = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/${fn}`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: env.SUPABASE_SERVICE_KEY,
-      Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
-    },
+    headers: { "Content-Type": "application/json", ...KEY_HEADERS(env) },
     body: JSON.stringify(params),
   });
-  return res.json();
+  return res.ok ? res.json() : null;
 }
 
 async function supabaseInsert(env: Env, table: string, row: Record<string, unknown>): Promise<void> {
   await fetch(`${env.SUPABASE_URL}/rest/v1/${table}`, {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      apikey: env.SUPABASE_SERVICE_KEY,
-      Authorization: `Bearer ${env.SUPABASE_SERVICE_KEY}`,
-    },
+    headers: { "Content-Type": "application/json", ...KEY_HEADERS(env) },
     body: JSON.stringify(row),
   });
-}
-
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-async function alreadySent(env: Env, userId: string, type: string, since: string): Promise<boolean> {
-  const q = new URLSearchParams({ user_id: `eq.${userId}`, type: `eq.${type}`, sent_at: `gte.${since}`, limit: "1" });
-  const rows = await supabaseGet(env, `notification_history?${q}`);
-  return Array.isArray(rows) && rows.length > 0;
 }
 
 const DAY_MS = 86_400_000;
 // Subscription info older than this is not trusted for alerts (the agent asks every 6 h).
 const SUBSCRIPTION_MAX_AGE_MS = 3 * DAY_MS;
+// Every alert type names one event (see _shared/alerts.ts); this only bounds the lookup.
+const HISTORY_DAYS = 400;
 
-function utcDay(d: Date): string {
-  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+/** Whether this alert already went out on this channel. */
+async function alreadySent(env: Env, userId: string, type: string, channel: string): Promise<boolean> {
+  const q = new URLSearchParams({
+    user_id: `eq.${userId}`,
+    type: `eq.${type}`,
+    channel: `eq.${channel}`,
+    sent_at: `gte.${new Date(Date.now() - HISTORY_DAYS * DAY_MS).toISOString()}`,
+    select: "id",
+    limit: "1",
+  });
+  const rows = await supabaseGet(env, `notification_history?${q}`);
+  return Array.isArray(rows) && rows.length > 0;
 }
 
-/** Renewal reminders and plan problems, from the agent's last reading from Claude. */
-async function subscriptionAlerts(env: Env, now = new Date()): Promise<Alert[]> {
-  const rows = await supabaseGet(env, "rate_limits?select=details&source=eq.claude&order=timestamp.desc&limit=1");
-  if (!Array.isArray(rows) || rows.length === 0) return []; // none yet, or no migration 008
-  const sub = parseSubscription((rows[0] as { details?: unknown }).details);
-  if (!sub?.checkedAt || now.getTime() - sub.checkedAt.getTime() > SUBSCRIPTION_MAX_AGE_MS) return [];
-  const plan = sub.plan ?? "Claude";
+/** What one run reads once and every user's checks share. */
+interface Shared {
+  release: Release | null;
+  limits: Record<string, unknown> | null;
+  /** Month-to-date cost per project, per first-of-month date (zones can differ). */
+  spend: Map<string, Promise<Array<{ project: string; cost: number }>>>;
+}
 
-  const problem = subscriptionProblem(sub);
-  if (problem) {
-    return [{
-      type: "subscription_problem",
-      title: "Claude plan needs attention",
-      description: `Your **${plan}** plan: ${problem} Claude may stop working until it's fixed on claude.ai.`,
-      fields: [
-        { name: "Plan", value: plan, inline: true },
-        { name: "Status", value: sub.status ?? "unknown", inline: true },
-        { name: "Fix it", value: "claude.ai/settings/billing", inline: true },
-      ],
-      color: 15548997,
-      url_path: "/limits",
-    }];
+function monthSpend(env: Env, shared: Shared, tz: string, now: Date) {
+  const today = dayIn(now, tz);
+  const start = `${today.slice(0, 7)}-01`;
+  const key = `${start}|${today}`;
+  let p = shared.spend.get(key);
+  if (!p) {
+    p = supabaseRpc(env, "get_project_costs", { p_start_date: start, p_end_date: today }).then((rows) =>
+      Array.isArray(rows)
+        ? (rows as Array<{ project: string; total_cost: number }>).map((r) => ({ project: r.project, cost: Number(r.total_cost) || 0 }))
+        : [],
+    );
+    shared.spend.set(key, p);
   }
-
-  if (sub.status !== "active" || !sub.startedAt) return [];
-  const renewal = nextRenewal(sub.startedAt, now);
-  const hours = (renewal.getTime() - now.getTime()) / 3_600_000;
-  if (hours > 72) return [];
-  const which = hours <= 24 ? "1d" : "3d";
-  return [{
-    // One per renewal and reminder (see `once` in the sender).
-    type: `subscription_renews_${renewal.toISOString().slice(0, 10)}_${which}`,
-    title: "Claude plan renews soon",
-    description:
-      `Your **${plan}** plan renews **${untilLabel(renewal, now)}** (${utcDay(renewal)}, estimated). ` +
-      "If you don't want it to renew, cancel on claude.ai before then; the plan then ends that day.",
-    fields: [
-      { name: "Plan", value: plan, inline: true },
-      { name: "Renews", value: `${utcDay(renewal)} (estimated)`, inline: true },
-      { name: "Manage", value: "claude.ai/settings/billing", inline: true },
-    ],
-    color: 3447003,
-    url_path: "/limits",
-  }];
+  return p;
 }
 
-/**
- * Claude sometimes gives free limit resets. Whether you have one is only shown
- * to Claude's own apps, so the alert reminds you to check instead of saying so.
- */
-export const RESET_TIP =
-  "Tip: Claude sometimes gives free limit resets. If you have one, the Claude app shows it under **Settings → Usage**, ready to use.";
-
-async function checkAlerts(env: Env, user: UserRow, release: Release | null): Promise<Alert[]> {
+async function checkAlerts(env: Env, user: UserRow, shared: Shared, now = new Date()): Promise<Alert[]> {
   const alerts: Alert[] = [];
   const types = user.notifications?.types || {};
+  const tz = zoneOf(user.notifications?.time_zone);
 
-  // 1. Project budgets at 90%+
+  // 1. Project budgets at 90% / 100% this month
   if (types.project_budget !== false && Object.keys(user.project_budgets || {}).length > 0) {
-    const d = new Date();
-    d.setDate(d.getDate() - 30);
-    const projects = await supabaseRpc(env, "get_project_costs", {
-      p_start_date: d.toISOString().slice(0, 10),
-      p_end_date: todayISO(),
-    }) as Array<{ project: string; total_cost: number }>;
-
-    for (const p of projects) {
-      const budget = user.project_budgets[p.project];
-      const cost = Number(p.total_cost) || 0;
-      if (budget && cost > budget * 0.9) {
-        const pct = Math.round((cost / budget) * 100);
-        const daysLeft = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate() - new Date().getDate();
-        alerts.push({
-          type: `project_budget_${p.project}`,
-          title: "Project Budget Alert",
-          description: `Project **${p.project}** reached ${pct}% of monthly budget`,
-          fields: [
-            { name: "Spent", value: `$${cost.toFixed(0)}`, inline: true },
-            { name: "Budget", value: `$${budget.toFixed(0)}`, inline: true },
-            { name: "Days left", value: String(daysLeft), inline: true },
-          ],
-          color: pct >= 100 ? 15548997 : 16744192, // red or orange
-          url_path: "/projects",
-        });
-      }
-    }
+    alerts.push(...budgetAlerts(await monthSpend(env, shared, tz, now), user.project_budgets, tz, now));
   }
 
-  // 2. Rate limits at 90%+
-  if (types.rate_limit !== false) {
-    const rows = await supabaseGet(env, "rate_limits?order=timestamp.desc&limit=1") as Array<{
-      window_5h_percent: number | null;
-      window_1w_percent: number | null;
-    }>;
-
-    if (rows.length > 0) {
-      const r = rows[0];
-      if (r.window_5h_percent != null && r.window_5h_percent > 90) {
-        alerts.push({
-          type: "rate_limit_5h",
-          title: "Rate Limit Warning",
-          description: `5-hour rate limit at **${r.window_5h_percent.toFixed(1)}%**\n\n${RESET_TIP}`,
-          fields: [
-            { name: "Window", value: "5-hour", inline: true },
-            { name: "Usage", value: `${r.window_5h_percent.toFixed(1)}%`, inline: true },
-            { name: "Status", value: r.window_5h_percent >= 100 ? "LIMIT HIT" : "Warning", inline: true },
-          ],
-          color: r.window_5h_percent >= 100 ? 15548997 : 16744192,
-          url_path: "/insights",
-        });
-      }
-      if (r.window_1w_percent != null && r.window_1w_percent > 90) {
-        alerts.push({
-          type: "rate_limit_1w",
-          title: "Rate Limit Warning",
-          description: `Weekly rate limit at **${r.window_1w_percent.toFixed(1)}%**\n\n${RESET_TIP}`,
-          fields: [
-            { name: "Window", value: "Weekly", inline: true },
-            { name: "Usage", value: `${r.window_1w_percent.toFixed(1)}%`, inline: true },
-            { name: "Status", value: r.window_1w_percent >= 100 ? "LIMIT HIT" : "Warning", inline: true },
-          ],
-          color: r.window_1w_percent >= 100 ? 15548997 : 16744192,
-          url_path: "/insights",
-        });
-      }
-    }
+  // 2. Plan limits at 90% / 100%, once per window
+  if (types.rate_limit !== false && shared.limits) {
+    alerts.push(...limitAlerts(rateLimitView(shared.limits, now.getTime()), tz, now));
   }
 
   // 3. The Claude plan: renewal reminders and problems
-  if (types.subscription !== false) {
-    alerts.push(...(await subscriptionAlerts(env)));
+  if (types.subscription !== false && shared.limits?.source === "claude") {
+    const sub = parseSubscription(shared.limits.details);
+    if (sub?.checkedAt && now.getTime() - sub.checkedAt.getTime() <= SUBSCRIPTION_MAX_AGE_MS) {
+      alerts.push(...subscriptionAlerts(sub, tz, now));
+    }
   }
 
   // 4. A new release
-  if (types.release !== false && release) {
-    const alert = await releaseAlert(env, release);
+  if (types.release !== false && shared.release) {
+    const alert = await releaseAlert(env, shared.release);
     if (alert) alerts.push(alert);
   }
 
@@ -262,92 +165,21 @@ async function releaseAlert(env: Env, release: Release): Promise<Alert | null> {
     machines.some((m) => m.agent_version && compareVersions(m.agent_version, release.version) < 0);
   if (!behind) return null;
   const msg = releaseMessage(release, DASHBOARD_VERSION, machines);
+  const agents = machines.filter((m) => m.agent_version && compareVersions(m.agent_version, release.version) < 0).map((m) => m.name);
   return {
     type: `release_${release.version}`,
+    level: "release",
     title: `Claude Telemetry ${release.version} is out`,
-    description: `A new version is out (you have dashboard ${DASHBOARD_VERSION}). See what's new and how to update.`,
+    text:
+      `A new version is out. You have dashboard **${DASHBOARD_VERSION}**` +
+      (agents.length ? ` and ${agents.length === 1 ? "an agent" : `${agents.length} agents`} to update (${agents.join(", ")}).` : "."),
     fields: [
-      { name: "Version", value: release.version, inline: true },
-      { name: "Release notes", value: release.url, inline: false },
+      { name: "Version", value: release.version },
+      { name: "Dashboard", value: DASHBOARD_VERSION },
     ],
-    color: 5793266,
-    url_path: "/settings",
+    link: { path: release.url, label: "Read the release notes" },
     telegram: { text: msg.text, reply_markup: msg.reply_markup },
   };
-}
-
-async function sendWebhook(url: string, alert: Alert): Promise<boolean> {
-  const isSlack = url.includes("hooks.slack.com");
-
-  const payload = isSlack
-    ? {
-        text: `*${alert.title}*\n${alert.description.replace(/\*\*/g, "*")}`,
-        blocks: [
-          { type: "header", text: { type: "plain_text", text: alert.title } },
-          { type: "section", text: { type: "mrkdwn", text: alert.description.replace(/\*\*/g, "*") } },
-          {
-            type: "section",
-            fields: alert.fields.map((f) => ({ type: "mrkdwn", text: `*${f.name}*\n${f.value}` })),
-          },
-        ],
-      }
-    : {
-        // Discord-compatible (also works as generic webhook)
-        embeds: [
-          {
-            title: alert.title,
-            description: alert.description,
-            color: alert.color,
-            fields: alert.fields,
-            footer: { text: "claude-telemetry" },
-          },
-        ],
-      };
-
-  try {
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-async function sendTelegram(cfg: TelegramConfig, alert: Alert): Promise<boolean> {
-  if (!cfg.bot_token || cfg.chat_id == null) return false;
-  if (alert.telegram) {
-    try {
-      const res = await fetch(`https://api.telegram.org/bot${cfg.bot_token}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: cfg.chat_id, text: alert.telegram.text, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: alert.telegram.reply_markup }),
-      });
-      return res.ok;
-    } catch {
-      return false;
-    }
-  }
-  // **bold** (Discord markdown) -> <b>bold</b>
-  const desc = escapeHtml(alert.description).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
-  const fields = alert.fields.map((f) => `${escapeHtml(f.name)}: <b>${escapeHtml(f.value)}</b>`).join("\n");
-  const text = `<b>${escapeHtml(alert.title)}</b>\n${desc}\n\n${fields}`;
-  try {
-    const res = await fetch(`https://api.telegram.org/bot${cfg.bot_token}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: cfg.chat_id, text, parse_mode: "HTML", disable_web_page_preview: true }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
 }
 
 async function loadUsers(env: Env): Promise<UserRow[]> {
@@ -365,42 +197,68 @@ export interface ChecksResult {
   retention: unknown;
 }
 
+/** A channel that refuses for good is turned off, with the reason shown in Settings. */
+async function channelGone(env: Env, user: UserRow, channel: "webhook" | "telegram", message: string): Promise<void> {
+  const at = new Date().toISOString();
+  if (channel === "telegram" && user.telegram) {
+    user.telegram = { ...user.telegram, enabled: false, last_error: { at, message } };
+    await saveTelegram(env, user.user_id, user.telegram);
+    return;
+  }
+  user.notifications = { ...user.notifications, webhook_enabled: false, webhook_error: { at, message } };
+  await fetch(`${env.SUPABASE_URL}/rest/v1/user_preferences?user_id=eq.${encodeURIComponent(user.user_id)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", ...KEY_HEADERS(env) },
+    body: JSON.stringify({ notifications: user.notifications, updated_at: at }),
+  });
+}
+
 /** Everything one run does: alerts on every channel, then the daily retention. */
 export async function runChecks(env: Env, origin: string): Promise<ChecksResult> {
   const users = await loadUsers(env);
-  const release = await latestRelease(env);
+  const [release, limits] = await Promise.all([latestRelease(env), latestLimits(env)]);
+  const shared: Shared = { release, limits, spend: new Map() };
+  const now = new Date();
+  const dashboardUrl = origin.startsWith("https://") ? origin : null;
 
   let totalSent = 0;
 
   for (const user of users) {
     const notif = user.notifications;
     const webhookOn = !!notif?.webhook_enabled && !!notif.webhook_url;
-    const tg = user.telegram;
-    const telegramOn = !!tg?.enabled && !!tg.bot_token && tg.chat_id != null;
+    let tg = user.telegram;
+    const muted = !!tg?.muted_until && Date.parse(tg.muted_until) > now.getTime();
+    const telegramOn = !!tg?.enabled && !!tg.bot_token && tg.chat_id != null && !muted;
     if (!webhookOn && !telegramOn) continue;
 
-    // Chats linked before the webhook existed get it here, so the update button works.
-    if (telegramOn && tg) user.telegram = (await ensureWebhook(env, user.user_id, tg, origin)) ?? tg;
+    // Chats linked before the webhook existed get it here, so the buttons and commands work.
+    if (telegramOn && tg) tg = user.telegram = (await ensureWebhook(env, user.user_id, tg, origin)) ?? tg;
 
-    const alerts = await checkAlerts(env, user, release);
+    const alerts = await checkAlerts(env, user, shared, now);
 
     for (const alert of alerts) {
-      // Renewal reminders and releases go out once; everything else at most once a day.
-      const once = alert.type.startsWith("subscription_renews_") || alert.type.startsWith("release_");
-      const since = once ? new Date(Date.now() - 400 * DAY_MS).toISOString() : `${todayISO()}T00:00:00Z`;
-      if (await alreadySent(env, user.user_id, alert.type, since)) continue;
-
-      const channels: Array<[string, () => Promise<boolean>]> = [];
-      if (webhookOn) channels.push(["webhook", () => sendWebhook(notif.webhook_url as string, alert)]);
-      if (telegramOn && tg) channels.push(["telegram", () => sendTelegram(tg, alert)]);
+      const channels: Array<["webhook" | "telegram", () => Promise<SendResult>]> = [];
+      if (webhookOn && user.notifications.webhook_enabled) {
+        channels.push(["webhook", () => sendWebhook(notif.webhook_url as string, alert, dashboardUrl)]);
+      }
+      if (telegramOn && tg && user.telegram?.enabled) {
+        const cfg = tg;
+        channels.push(["telegram", () => sendTelegramMessage(cfg.bot_token as string, cfg.chat_id as number, toTelegram(alert, dashboardUrl))]);
+      }
 
       for (const [channel, send] of channels) {
-        if (!(await send())) continue;
+        // Each channel on its own: one that failed gets the alert on a later run.
+        if (await alreadySent(env, user.user_id, alert.type, channel)) continue;
+        const sent = await send();
+        if (!sent.ok) {
+          if (sent.gone) await channelGone(env, user, channel, sent.error ?? "The channel refused the alert.");
+          continue;
+        }
         await supabaseInsert(env, "notification_history", {
           user_id: user.user_id,
           type: alert.type,
           title: alert.title,
-          body: alert.description,
+          body: alert.text,
           channel,
         });
         totalSent++;

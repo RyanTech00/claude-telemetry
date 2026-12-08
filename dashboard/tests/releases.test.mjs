@@ -165,7 +165,8 @@ globalThis.fetch = async (input, init = {}) => {
   if (path === "notification_history") {
     if (method === "POST") { w.history.push(body); return json(null, 201); }
     const type = p.get("type").slice(3);
-    return json(w.history.filter((h) => h.type === type));
+    const channel = p.get("channel")?.slice(3);
+    return json(w.history.filter((h) => h.type === type && (!channel || h.channel === channel)));
   }
   if (path === "rate_limits") return json(p.get("select") === "details" ? [] : [{ window_5h_percent: 10, window_1w_percent: 20 }]);
   if (path === "rpc/apply_retention") return json({ skipped: true });
@@ -187,10 +188,11 @@ const call = async (handler, url, { method = "GET", body, session = "good-sessio
 let r = await call(telegram.onRequestGet, `${ORIGIN}/api/telegram`);
 const cfg = () => w.prefs[0].telegram;
 const setCalls = tgCalls("setWebhook");
-check("connected chat: webhook set once, for button presses only, with a random secret",
+check("connected chat: webhook set once, for buttons and commands, with a random secret and the command menu",
   r.status === 200 && setCalls.length === 1 && setCalls[0].body.url === `${ORIGIN}/api/telegram-webhook` &&
-  JSON.stringify(setCalls[0].body.allowed_updates) === '["callback_query"]' && /^[a-f0-9]{64}$/.test(setCalls[0].body.secret_token) &&
-  cfg().webhook_secret === setCalls[0].body.secret_token);
+  JSON.stringify(setCalls[0].body.allowed_updates) === '["callback_query","message"]' && /^[a-f0-9]{64}$/.test(setCalls[0].body.secret_token) &&
+  cfg().webhook_secret === setCalls[0].body.secret_token && cfg().webhook_version === 2 &&
+  tgCalls("setMyCommands")[0]?.body.commands.some((c) => c.command === "status"));
 check("the secret never reaches the browser", !r.text.includes(cfg().webhook_secret) && !r.text.includes(BOT));
 await call(telegram.onRequestGet, `${ORIGIN}/api/telegram`);
 await call(telegram.onRequestGet, "http://localhost:8788/api/telegram");
