@@ -56,6 +56,7 @@ fn rows_value(rows: Vec<Map<String, Value>>) -> Value {
     Value::Array(rows.into_iter().map(Value::Object).collect())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn finish(
     db: &Supabase,
     machine_id: &str,
