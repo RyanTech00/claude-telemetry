@@ -118,7 +118,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
             onChange={(e) => update({ types: { ...types, rate_limit: e.target.checked } })}
             className="rounded border-white/[0.1] bg-white/[0.05]"
           />
-          <span className="text-xs text-slate-300">A plan limit (5-hour, weekly or a model's weekly) reaches 90% and 100%</span>
+          <span className="text-xs text-slate-300">A plan limit (5-hour, weekly or a model's weekly) reaches 90% and 100%, or the limits stop updating</span>
         </label>
         <label className="flex items-center gap-2 cursor-pointer">
           <input

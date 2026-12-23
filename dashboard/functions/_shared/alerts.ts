@@ -9,6 +9,7 @@
  *   project_budget_<project>_<YYYY-MM>_<90|100>  once per project, month and level
  *   subscription_renews_<date>_<3d|1d>  once per renewal and reminder
  *   subscription_problem_<day>          once a day while it lasts
+ *   limits_stopped_<last reading>       once each time the readings stop
  *   release_<version>                   once per release
  */
 
@@ -76,6 +77,37 @@ export function limitAlerts(view: RateLimitView, tz: string, now = new Date()): 
     });
   }
   return alerts;
+}
+
+/** No reading for this long, with a machine that keeps syncing: something is wrong. */
+export const LIMITS_STALE_MS = 3 * 3_600_000;
+export const LIMITS_STOPPED_THREAD = "limits_stopped";
+export const LIMITS_BACK_TEXT = "Plan limits are being read again.";
+
+/**
+ * The agents sync but no longer get the plan limits from Claude. Almost always
+ * the login Claude Code saved on that computer has expired or was signed out;
+ * the desktop app has its own login, so it keeps working and hides it.
+ */
+export function limitsStoppedAlert(lastReading: Date, machines: string[], tz: string, now = new Date()): Alert {
+  const where = machines.length === 1 ? `**${machines[0]}**` : "your computers";
+  return {
+    type: `limits_stopped_${lastReading.toISOString().slice(0, 16)}`,
+    level: "warning",
+    title: "Plan limits stopped updating",
+    text:
+      `The agent on ${where} is running but can't read your plan limits from Claude. ` +
+      "Most likely the Claude Code login saved there has expired: run **claude auth login** in a terminal on that computer, " +
+      "with the account you use in the Claude app.",
+    fields: [
+      { name: "Last reading", value: `${dateTimeLabel(lastReading, tz)} (${agoLabel(lastReading, now)})` },
+      { name: machines.length === 1 ? "Machine" : "Machines", value: machines.join(", ") },
+    ],
+    tip: "Until then, alerts about your plan limits can't be sent. If it isn't the login, **cc-telemetry doctor** shows the reason.",
+    link: { path: "/limits", label: "Open Limits" },
+    mutable: true,
+    thread: LIMITS_STOPPED_THREAD,
+  };
 }
 
 export interface MonthSpend {

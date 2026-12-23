@@ -125,6 +125,7 @@ const reset = () => {
     costs: [{ project: "my-project", total_cost: 10 }],
     summary: [],
     machines: [{ id: "m1", name: "Desktop", agent_version: "0.5.1", last_sync_at: new Date(Date.now() - 3 * 60_000).toISOString(), is_active: true }],
+    syncLog: [], // synced_at times
     history: [],
     rowId: 0,
     msgId: 0,
@@ -176,6 +177,7 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (path === "rate_limits") return json(w.limits ? [w.limits] : []);
   if (path === "machines") return json(w.machines);
+  if (path === "sync_log") return json(w.syncLog.filter((s) => matches(s, p.get("synced_at"))).sort().slice(0, 1).map((synced_at) => ({ synced_at })));
   if (path === "notification_history") {
     if (method === "POST") {
       if (w.no010 && "thread" in body) return json({ code: "PGRST204", message: "Could not find the 'thread' column" }, 400);
@@ -321,6 +323,47 @@ check("without migration 010: alerts still go out and are recorded, just not rep
 w.limits.window_5h_percent = 100;
 await run();
 check("... (nothing deleted)", tgCalls("deleteMessage").length === 0 && sends().length === 2);
+
+// ------------------------------------------------------------------ the limits stop coming in
+const ago = (ms) => new Date(Date.now() - ms).toISOString();
+const stale = (readAgo, syncs) => {
+  reset();
+  Object.assign(w.limits, { timestamp: ago(readAgo), window_5h_percent: 3, five_hour_resets_at: ago(readAgo - 2 * H) });
+  w.syncLog = syncs.map(ago);
+};
+stale(8 * 24 * H, [100 * 60_000, 50 * 60_000, 3 * 60_000]);
+await run();
+check("syncing for a while with no limits read for 8 days: one alert that says how to fix it",
+  sends().length === 1 && w.hooks.length === 1 && sends()[0].text.includes("Plan limits stopped updating") &&
+  sends()[0].text.includes("<b>claude auth login</b>") && sends()[0].text.includes("Desktop"));
+await run();
+check("... once, not on every run", sends().length === 1 && w.hooks.length === 1);
+w.limits.details = { limits: [], checked_at: ago(60_000) };
+await run();
+check("... and once they are read again the message says so, quietly",
+  tgCalls("editMessageText").at(-1)?.body.text.includes("Plan limits are being read again.") && sends().length === 1 && w.history.every((h) => h.resolved_at));
+w.limits.details = { limits: [], checked_at: ago(4 * H) };
+await run();
+check("... stopping again later is a new alert", sends().length === 2);
+
+stale(14 * H, [20 * 60_000, 3 * 60_000]);
+await run();
+check("a computer just turned on: no alert yet", sends().length === 0);
+stale(14 * H, [100 * 60_000]);
+w.machines[0].last_sync_at = ago(100 * 60_000);
+await run();
+check("a computer that is off: no alert", sends().length === 0);
+stale(2 * H, [100 * 60_000, 3 * 60_000]);
+await run();
+check("a reading from 2 h ago: no alert", sends().length === 0);
+stale(8 * 24 * H, [100 * 60_000, 3 * 60_000]);
+w.limits.source = null;
+await run();
+check("limits that never came from Claude (status line only): no alert", sends().length === 0);
+stale(8 * 24 * H, [100 * 60_000, 3 * 60_000]);
+prefs().notifications.types.rate_limit = false;
+await run();
+check("plan limit alerts turned off in Settings: no alert", sends().length === 0);
 
 // ------------------------------------------------------------------ webhook set before 0.5.1
 reset();
