@@ -87,5 +87,12 @@ const limitsSrc = src("pages/Limits.tsx");
 const quietRefetch = limitsSrc.slice(limitsSrc.indexOf("A new reading arrived"), limitsSrc.indexOf("const points"));
 check("the chart's quiet refresh shows no spinner", quietRefetch.length > 0 && !quietRefetch.includes("setLoading"));
 
+// --- the agent says its login was refused
+const refused = { timestamp: new Date().toISOString(), source: "claude", details: { login_error: { at: "2026-12-16T09:41:51+00:00" } } };
+check("a refused login: the view says since when", rl.rateLimitView(refused).loginExpiredAt?.toISOString() === "2026-12-16T09:41:51.000Z");
+check("... and an open page notices, although the reading is the same",
+  hook.rowKey(row({ details: { login_error: { at: "2026-12-16T09:41:51+00:00" } } })) !== hook.rowKey(row()));
+check("... and nothing otherwise", rl.rateLimitView({ ...refused, details: {} }).loginExpiredAt === null && rl.rateLimitView(undefined).loginExpiredAt === null);
+
 console.log(results.join("\n"));
 console.log(`\n${results.length} checks passed`);

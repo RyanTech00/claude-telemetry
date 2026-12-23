@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fetchRateLimits } from "../lib/api";
-import { pickLatest, rateLimitView, type RateLimitView } from "../lib/rateLimits";
+import { loginExpiredAt, pickLatest, rateLimitView, type RateLimitView } from "../lib/rateLimits";
 
 export { pickLatest };
 
@@ -11,11 +11,12 @@ const CANDIDATES = "10";
 
 type Row = Record<string, unknown>;
 
-/** What makes two readings different for the page: the row, and when it was last confirmed. */
+/** What makes two readings different for the page: the row, when it was last confirmed, and a refused login. */
 export function rowKey(row: Row | null | undefined): string {
   if (!row) return "";
   const checked = (row.details as { checked_at?: unknown } | null | undefined)?.checked_at;
-  return `${String(row.id ?? "")}|${String(row.timestamp ?? "")}|${String(checked ?? "")}`;
+  const expired = loginExpiredAt(row);
+  return `${String(row.id ?? "")}|${String(row.timestamp ?? "")}|${String(checked ?? "")}${expired ? `|${expired.toISOString()}` : ""}`;
 }
 
 /** The earliest reset time in a view that is still ahead, so the view can be redrawn when it passes. */

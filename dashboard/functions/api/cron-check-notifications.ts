@@ -25,7 +25,7 @@
  * no-op unless it last ran more than 20 h ago, so this runs it once a day.
  */
 
-import { rateLimitView, readingTime } from "../../src/lib/rateLimits";
+import { loginExpiredAt, rateLimitView, readingTime } from "../../src/lib/rateLimits";
 import { parseSubscription } from "../../src/lib/subscription";
 import { DASHBOARD_VERSION } from "../_shared/version.generated";
 import { loadMachines } from "../_shared/agentUpdates";
@@ -41,6 +41,7 @@ import {
   LIMITS_BACK_TEXT,
   LIMITS_STALE_MS,
   LIMITS_STOPPED_THREAD,
+  type LimitsStopped,
 } from "../_shared/alerts";
 import { latestLimits } from "../_shared/telegramCommands";
 import { sameSecret } from "../_shared/supabase";
@@ -104,8 +105,8 @@ const SYNC_LOOKBACK_MS = 2 * 60 * MINUTE_MS;
 interface Shared {
   release: Release | null;
   limits: Record<string, unknown> | null;
-  /** When the limits stopped coming in although these machines keep syncing. */
-  stopped: { lastReading: Date; machines: string[] } | null;
+  /** Set when the limits stopped coming in although machines keep syncing. */
+  stopped: LimitsStopped | null;
   /** Month-to-date cost per project, per first-of-month date (zones can differ). */
   spend: Map<string, Promise<Array<{ project: string; cost: number }>>>;
 }
@@ -126,8 +127,9 @@ function monthSpend(env: Env, shared: Shared, tz: string, now: Date) {
   return p;
 }
 
-/** Whether the last limits reading from Claude is old, for how recent it should be. */
+/** Whether the last limits reading is old, for how recent it should be, or known to be the last one. */
 function limitsAreStale(limits: Record<string, unknown> | null, now: Date): boolean {
+  if (loginExpiredAt(limits)) return true;
   const at = readingTime(limits ?? undefined);
   return at == null || now.getTime() - at > LIMITS_STALE_MS;
 }
@@ -135,12 +137,18 @@ function limitsAreStale(limits: Record<string, unknown> | null, now: Date): bool
 /**
  * Limits that used to come from Claude and no longer do, while a machine has
  * been syncing all along. A computer that is off, or was just turned on, is
- * not a problem.
+ * not a problem. Agents from 0.5.2 say when their login is refused, so that is
+ * known at once.
  */
 async function limitsStopped(env: Env, limits: Record<string, unknown> | null, now: Date): Promise<Shared["stopped"]> {
   const at = readingTime(limits ?? undefined);
   if (limits?.source !== "claude" || at == null || !limitsAreStale(limits, now)) return null;
-  const running = (await loadMachines(env)).filter(
+  const machines = await loadMachines(env);
+  if (loginExpiredAt(limits)) {
+    const name = machines.find((m) => m.id === limits.machine_id)?.name;
+    return { lastReading: new Date(at), machines: name ? [name] : [], loginExpired: true };
+  }
+  const running = machines.filter(
     (m) => m.is_active !== false && m.last_sync_at && now.getTime() - Date.parse(m.last_sync_at) <= RUNNING_MS,
   );
   const since = encodeURIComponent(new Date(now.getTime() - SYNC_LOOKBACK_MS).toISOString());
@@ -150,7 +158,7 @@ async function limitsStopped(env: Env, limits: Record<string, unknown> | null, n
     const first = Array.isArray(rows) ? Date.parse((rows[0] as { synced_at?: string } | undefined)?.synced_at ?? "") : NaN;
     if (now.getTime() - first >= RUNNING_FOR_MS) failing.push(m.name);
   }
-  return failing.length ? { lastReading: new Date(at), machines: failing } : null;
+  return failing.length ? { lastReading: new Date(at), machines: failing, loginExpired: false } : null;
 }
 
 async function checkAlerts(env: Env, user: UserRow, shared: Shared, now = new Date()): Promise<Alert[]> {
@@ -178,7 +186,7 @@ async function checkAlerts(env: Env, user: UserRow, shared: Shared, now = new Da
 
   // 4. The limits stopped coming in (part of the plan limits alerts)
   if (types.rate_limit !== false && shared.stopped) {
-    alerts.push(limitsStoppedAlert(shared.stopped.lastReading, shared.stopped.machines, tz, now));
+    alerts.push(limitsStoppedAlert(shared.stopped, tz, now));
   }
 
   // 5. A new release

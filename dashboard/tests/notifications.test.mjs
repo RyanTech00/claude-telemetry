@@ -346,6 +346,25 @@ w.limits.details = { limits: [], checked_at: ago(4 * H) };
 await run();
 check("... stopping again later is a new alert", sends().length === 2);
 
+// Agents from 0.5.2 mark the last reading when Claude refuses their login.
+stale(20 * 60_000, [10 * 60_000]);
+Object.assign(w.limits, { machine_id: "m1", details: { limits: [], login_error: { at: ago(5 * 60_000) } } });
+await run();
+check("the agent says its login was refused: the alert comes at once and is sure of the reason",
+  sends().length === 1 && sends()[0].text.includes("login saved on <b>Desktop</b> has expired") && !sends()[0].text.includes("Most likely"));
+Object.assign(w.limits, { timestamp: ago(10 * H) });
+w.syncLog = [ago(100 * 60_000), ago(3 * 60_000)];
+await run();
+check("... and isn't marked resolved while it lasts", tgCalls("editMessageText").length === 0);
+Object.assign(w.limits, { timestamp: ago(60_000), details: { limits: [] } });
+await run();
+check("... only once there is a new reading", tgCalls("editMessageText").length === 1);
+stale(20 * 60_000, []);
+Object.assign(w.limits, { machine_id: "gone", details: { limits: [], login_error: { at: ago(0) } } });
+await run();
+check("... a machine that was deleted: the alert still reads well",
+  sends()[0].text.includes("on one of your computers has expired") && !sends()[0].text.includes("Machine"));
+
 stale(14 * H, [20 * 60_000, 3 * 60_000]);
 await run();
 check("a computer just turned on: no alert yet", sends().length === 0);

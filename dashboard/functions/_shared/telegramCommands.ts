@@ -36,7 +36,7 @@ export function muteHours(arg: string): number | null {
   return h > 0 ? Math.min(h, MAX_MUTE_H) : null;
 }
 
-const LIMIT_COLUMNS = "id,timestamp,window_5h_percent,window_1w_percent,source,five_hour_resets_at,seven_day_resets_at,details";
+const LIMIT_COLUMNS = "id,machine_id,timestamp,window_5h_percent,window_1w_percent,source,five_hour_resets_at,seven_day_resets_at,details";
 
 /** The freshest plan limits reading across machines (the same pick as the Limits page). */
 export async function latestLimits(env: SbEnv): Promise<Record<string, unknown> | null> {
@@ -79,6 +79,7 @@ async function limitLines(env: SbEnv, tz: string, now: Date, detailed: boolean):
     }
   }
   lines.push(`<i>Read ${escapeHtml(agoLabel(view.updatedAt, now))}</i>`);
+  if (view.loginExpiredAt) lines.push("🟠 The Claude login has expired: run <code>claude auth login</code> on the computer with the agent.");
   return lines;
 }
 

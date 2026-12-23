@@ -33,7 +33,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - Auto-sync daemon (Elastic/Wazuh style agent)
 - Dark-mode dashboard with interactive charts (Recharts)
 - **5-hour block tracking** with active block card, burn rate, and multi-PC timeline
-- **Plan vs API cost comparison** (Pro/Max 5x/Max 20x/Custom)
+- **Plan vs API cost comparison** (your plan is detected from Claude, or pick Pro/Max 5x/Max 20x/Custom)
 - **Plan limits from Claude** (5-hour session, weekly, per model), kept up to date every few minutes and refreshed in place on open pages
 - **Usage pace calculator** with trend detection
 - **Project budget tracker** with alerts at 90%/100%
@@ -50,7 +50,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
 - **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
-- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack/JSON webhooks, for project budgets and plan limits at 90% and 100%, plan renewals and new releases (on Telegram with a button that updates your agents). Each alert goes out once per channel, in your time zone, with a link to the right page; the Telegram bot also answers `/status`, `/limits`, `/today` and `/mute 2h`
+- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack/JSON webhooks, for project budgets and plan limits at 90% and 100%, plan limits that stopped updating (an expired Claude login), plan renewals and new releases (on Telegram with a button that updates your agents). Each alert goes out once per channel, in your time zone, with a link to the right page; the Telegram bot also answers `/status`, `/limits`, `/today` and `/mute 2h`
 - **Every Claude model** — families and versions (Opus, Sonnet, Haiku, Fable, and future ones) are detected from your data
 - **Light and dark theme** — or follow the system setting
 - **Setup wizard** (`cc-telemetry setup`) — one command configures hooks, MCP, statusline, daemon
