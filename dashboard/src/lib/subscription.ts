@@ -17,6 +17,14 @@ export interface Subscription {
   checkedAt: Date | null;
 }
 
+/** Monthly prices in USD of the plans with a fixed one. */
+export const PLAN_COSTS: Record<string, number> = { Pro: 20, "Max 5x": 100, "Max 20x": 200 };
+
+/** The monthly price of a plan as the agent names it, or null when it has no known one (Team...). */
+export function planCost(plan: string | null | undefined): number | null {
+  return (plan && PLAN_COSTS[plan]) || null;
+}
+
 const date = (v: unknown) => {
   if (typeof v !== "string") return null;
   const t = Date.parse(v);

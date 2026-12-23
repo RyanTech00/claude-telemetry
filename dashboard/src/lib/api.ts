@@ -384,7 +384,10 @@ export interface NotificationPrefs {
 export interface UserPreferences {
   user_id: string;
   plan_cost: number | null;
+  /** "auto": the plan Claude says you have (plan_cost follows it) */
   plan_name: string;
+  /** The plan the agent last read from Claude ("Pro", "Max 5x"...) */
+  plan_detected?: string | null;
   project_budgets: Record<string, number>;
   alert_thresholds: { daily: number; weekly: number };
   week_start_day: string;

@@ -14,6 +14,8 @@ const { build } = createRequire(`${repo}/dashboard/package.json`)("esbuild");
 const opts = { format: "esm", platform: "neutral", bundle: true, logLevel: "error" };
 await build({ ...opts, entryPoints: [`${repo}/dashboard/src/lib/subscription.ts`], outfile: `${outDir}/subscription.mjs` });
 await build({ ...opts, entryPoints: [`${repo}/dashboard/functions/api/cron-check-notifications.ts`], outfile: `${outDir}/cron.mjs` });
+await build({ ...opts, entryPoints: [`${repo}/dashboard/functions/api/preferences.ts`], outfile: `${outDir}/preferences.mjs` });
+const prefsApi = await import(pathToFileURL(`${outDir}/preferences.mjs`).href);
 const lib = await import(pathToFileURL(`${outDir}/subscription.mjs`).href);
 const cron = await import(pathToFileURL(`${outDir}/cron.mjs`).href);
 
@@ -45,6 +47,7 @@ let sub; // details.subscription served by the fake rate_limits
 let history = [];
 let telegrams = [];
 let prefs;
+let patches = [];
 let legacyDb = false;
 let limits = [10, 20]; // latest 5-hour and weekly %
 globalThis.fetch = async (input, init = {}) => {
@@ -57,7 +60,12 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.hostname === "api.github.com") return json({ message: "Not Found" }, 404); // no release yet: no release alerts here
   if (url.pathname === "/rest/v1/machines") return json([]);
   const path = url.pathname.replace("/rest/v1/", "");
-  if (path === "user_preferences") return json([prefs]);
+  if (url.pathname === "/auth/v1/user") return json({ id: "u1" });
+  if (path === "user_preferences") {
+    if (init.method === "POST") prefs = JSON.parse(init.body);
+    if (init.method === "PATCH") { patches.push(JSON.parse(init.body)); prefs = { ...prefs, ...JSON.parse(init.body) }; }
+    return json(prefs ? [prefs] : []);
+  }
   if (path === "rate_limits") {
     const row = { id: 1, timestamp: new Date(now - 5 * 60_000).toISOString(), window_5h_percent: limits[0], window_1w_percent: limits[1] };
     if (url.searchParams.get("select").includes("details")) {
@@ -158,6 +166,36 @@ check("limit alerts at 90%+ mention free limit resets (5-hour and weekly)", limi
   limitMsgs.every((t) => t.includes("free limit resets") && t.includes("<b>Settings → Usage</b>")) &&
   limitMsgs.some((t) => t.includes("5-hour limit at 95%") && t.includes("<b>95%</b>")));
 limits = [10, 20];
+
+// --- the plan in Settings follows the one Claude reports
+const callPrefs = async (method, body) => {
+  const request = new Request("https://app.test/api/preferences", { method, headers: { Authorization: "Bearer t" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  return (await prefsApi[method === "GET" ? "onRequestGet" : "onRequestPut"]({ request, env })).json();
+};
+let p;
+patches = []; // the cron runs above saved the Telegram webhook
+sub = makeSub(66, { plan: "Pro" });
+prefs = { user_id: "u1", plan_name: "max5x", plan_cost: 100 };
+p = await callPrefs("GET");
+check("a plan chosen by hand stays, with the detected one next to it", p.plan_cost === 100 && p.plan_name === "max5x" && p.plan_detected === "Pro" && patches.length === 0);
+p = await callPrefs("PUT", { plan_name: "auto", plan_cost: null });
+check("Automatic: the detected plan's price", p.plan_name === "auto" && p.plan_cost === 20 && prefs.plan_cost === 20);
+patches = [];
+await callPrefs("GET");
+check("... saved only when it changes", patches.length === 0);
+sub = makeSub(66, { plan: "Max 20x" });
+p = await callPrefs("GET");
+check("changing plan: the price follows, and is kept for the MCP server", p.plan_cost === 200 && prefs.plan_cost === 200);
+legacyDb = true;
+p = await callPrefs("GET");
+check("nothing read from Claude: the last known price stays", p.plan_cost === 200 && p.plan_detected === null);
+legacyDb = false;
+sub = makeSub(66, { plan: "Team" });
+p = await callPrefs("GET");
+check("a plan without a fixed price: no price instead of a wrong one", p.plan_cost === null && p.plan_detected === "Team");
+prefs = null; sub = makeSub(66, { plan: "Max 5x" });
+p = await callPrefs("GET");
+check("new users start on Automatic", p.plan_name === "auto" && p.plan_cost === 100);
 
 console.log(results.join("\n"));
 console.log(`\n${results.length} checks passed`);

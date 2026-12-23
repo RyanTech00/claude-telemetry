@@ -3,6 +3,7 @@ import { fetchMachines, deleteMachine, downloadExport, fetchNotificationHistory,
 import type { NotificationPrefs, SentAlert } from "../lib/api";
 import { getStatusDisplay, formatDateTime, formatRelative } from "../lib/machineStatus";
 import { usePreferences } from "../hooks/usePreferences";
+import { PLAN_COSTS, planCost } from "../lib/subscription";
 import { daysAgo, today } from "../lib/dateUtils";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
 import { RetentionSection } from "../components/RetentionSection";
@@ -386,9 +387,10 @@ export function Settings() {
                 const name = e.target.value;
                 const costs: Record<string, number | null> = {
                   none: null,
-                  pro: 20,
-                  max5x: 100,
-                  max20x: 200,
+                  auto: planCost(prefs.plan_detected),
+                  pro: PLAN_COSTS.Pro,
+                  max5x: PLAN_COSTS["Max 5x"],
+                  max20x: PLAN_COSTS["Max 20x"],
                   custom: prefs.plan_cost,
                 };
                 save({ plan_name: name, plan_cost: costs[name] ?? null });
@@ -396,6 +398,7 @@ export function Settings() {
               aria-label="Select plan"
               className="w-full rounded-lg border border-white/[0.06] bg-slate-800 px-3 py-1.5 text-sm text-white outline-none"
             >
+              <option value="auto">Automatic{prefs.plan_detected ? ` (${prefs.plan_detected})` : ""}</option>
               <option value="none">Not selected</option>
               <option value="pro">Pro ($20/mo)</option>
               <option value="max5x">Max 5x ($100/mo)</option>
@@ -421,6 +424,15 @@ export function Settings() {
             </div>
           )}
         </div>
+        {prefs.plan_name === "auto" && (
+          <p className="mt-2 text-xs text-slate-400">
+            {!prefs.plan_detected
+              ? "No plan read from Claude yet. It appears after the agent's next sync."
+              : planCost(prefs.plan_detected) != null
+                ? `Claude says you're on ${prefs.plan_detected}: $${planCost(prefs.plan_detected)}/mo. If you change plan, this follows within a few hours.`
+                : `Claude says you're on ${prefs.plan_detected}, which has no fixed price here. Choose Custom to enter what you pay.`}
+          </p>
+        )}
         <p className="mt-2 text-[10px] text-slate-600">
           Used to calculate savings vs API pricing on the Overview page.
         </p>
