@@ -810,7 +810,11 @@ fn get_plan_savings(data: &dyn Data, a: &Args) -> Result<String, String> {
     .unwrap_or_default();
     let plan_cost = prefs.get("plan_cost").cloned().unwrap_or(Value::Null);
     let unknown = Value::from("unknown");
-    let plan_name = py::py_str(py::get(&prefs, "plan_name", &unknown));
+    // "auto": the dashboard keeps plan_cost at the price of the plan Claude reports.
+    let plan_name = match py::py_str(py::get(&prefs, "plan_name", &unknown)) {
+        n if n == "auto" => "detected automatically".to_string(),
+        n => n,
+    };
     if !py::truthy(&plan_cost) {
         return Ok("No plan configured. Set your plan in Dashboard → Settings → Your Plan.".into());
     }

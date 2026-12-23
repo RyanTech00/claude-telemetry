@@ -158,6 +158,13 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
             ),
             "",
         );
+    } else if crate::plan_usage::login_refused_at().is_some() {
+        c.check(
+            "Plan limits",
+            false,
+            "",
+            "The Claude login saved here has expired. Run `claude auth login`, with the account you use in the Claude app",
+        );
     } else {
         let rl = crate::plan_usage::collect_rate_limits(&paths.claude_dir, false)
             .and_then(|v| v.into_iter().next());
@@ -178,7 +185,7 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
             !seen.is_empty(),
             &seen,
             &format!(
-                "No Claude Code login and no data in {}. Run `claude`, then /login",
+                "No Claude Code login and no data in {}. Run `claude auth login`",
                 paths.claude_dir.join("statusline.jsonl").display()
             ),
         );

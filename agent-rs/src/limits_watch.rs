@@ -9,11 +9,15 @@
 //!   every IDLE_S once nothing has moved for an hour (unless a limit is at
 //!   HOT_PERCENT+);
 //! - backing off up to MAX_BACKOFF_S when Anthropic answers 429;
-//! - reusing a reading another process (a hook, `sync`) took a moment ago.
+//! - reusing a reading another process (a hook, `sync`) took a moment ago;
+//! - every FAST_S once the Claude login was refused, so a new login is noticed
+//!   soon (that only looks at the login file, it asks Anthropic nothing).
 //!
 //! A new `rate_limits` row is written only when what the dashboard shows
 //! changed. Otherwise the row already holding these values gets
 //! `details.checked_at`, so the dashboard can say how recent the reading is.
+//! When the login is refused that row gets `details.login_error` (since when),
+//! so the dashboard can say why the limits stopped; the next reading clears it.
 
 use crate::config::Config;
 use crate::models::{RateLimit, SyncResult};
@@ -38,6 +42,8 @@ pub trait Claude: Send {
     fn read(&mut self, max_age_s: f64) -> Result<Option<Value>, String>;
     /// `plan_usage.last_status`.
     fn last_status(&self) -> Option<u16>;
+    /// `plan_usage.login_refused_at()`: epoch seconds, None while it works.
+    fn login_refused_at(&self) -> Option<f64>;
     /// `plan_usage.remember(...)`.
     fn remember(&self, reading: &Value, stored_timestamp: Option<&str>, at: f64);
 }
@@ -67,6 +73,9 @@ impl Claude for PlanUsageSource {
     }
     fn last_status(&self) -> Option<u16> {
         plan_usage::last_status()
+    }
+    fn login_refused_at(&self) -> Option<f64> {
+        plan_usage::login_refused_at()
     }
     fn remember(&self, reading: &Value, stored_timestamp: Option<&str>, at: f64) {
         plan_usage::remember(reading, stored_timestamp, Some(at))
@@ -131,11 +140,20 @@ fn pct_text(v: Option<&Value>) -> String {
     }
 }
 
+/// Epoch seconds as an ISO time in whole seconds.
+fn iso_at(t: f64) -> Result<String, String> {
+    let mut d = py::from_timestamp_utc(t).ok_or("OverflowError")?;
+    d.naive = d.naive.with_nanosecond(0).ok_or("OverflowError")?;
+    Ok(d.isoformat())
+}
+
 pub struct LimitsWatcher {
     clock: Clock,
     next_at: f64,
     backoff: f64,
     last_change: f64,
+    /// The login refusal the dashboard was already told about.
+    reported: Option<f64>,
     claude: Box<dyn Claude>,
     db: Option<Box<dyn LimitsDb>>,
     db_factory: DbFactory,
@@ -160,6 +178,7 @@ impl LimitsWatcher {
             next_at: 0.0,
             backoff: 0.0,
             last_change: now - RECENT_CHANGE_S,
+            reported: None,
             claude,
             db: None,
             db_factory,
@@ -189,7 +208,8 @@ impl LimitsWatcher {
     }
 
     /// Check once if it is time; returns what happened: waiting, off, error,
-    /// throttled, unavailable, shared, unchanged or written. Never panics.
+    /// throttled, login_expired, unavailable, shared, unchanged or written.
+    /// Never panics.
     pub fn tick(&mut self, config: &Config) -> &'static str {
         let now = (self.clock)();
         if now < self.next_at {
@@ -209,9 +229,48 @@ impl LimitsWatcher {
         }
     }
 
+    /// Mark the last stored reading with why there are no newer ones. Without
+    /// one (never read, or cleaned up) there is nothing to explain.
+    fn report_login(
+        &mut self,
+        config: &Config,
+        prev: Option<&Map<String, Value>>,
+        since: f64,
+    ) -> Result<(), String> {
+        let Some(p) = prev else { return Ok(()) };
+        let Some(stored) = p.get("stored_timestamp").filter(|v| py::truthy(v)) else {
+            return Ok(());
+        };
+        let machine_id = config.get("machine_id").map(py::py_str).ok_or("KeyError")?;
+        let mut details = p
+            .get("result")
+            .and_then(|r| r.get("details"))
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        if let Some(at) = p.get("at").and_then(py::number) {
+            details.insert("checked_at".into(), Value::String(iso_at(at)?));
+        }
+        details.insert("login_error".into(), json!({ "at": iso_at(since)? }));
+        self.db(config)?.update_details(
+            &machine_id,
+            &py::py_str(stored),
+            &Value::Object(details),
+        )?;
+        Ok(())
+    }
+
     fn check(&mut self, config: &Config, now: f64) -> Result<&'static str, String> {
         let prev = self.claude.last_reading();
         let Some(reading) = self.claude.read(FAST_S)? else {
+            if let Some(since) = self.claude.login_refused_at() {
+                if self.reported != Some(since) {
+                    self.report_login(config, prev.as_ref(), since)?;
+                    self.reported = Some(since);
+                }
+                self.next_at = now + FAST_S;
+                return Ok("login_expired");
+            }
             if self.claude.last_status() == Some(429) {
                 self.backoff = (self.backoff * 2.0).clamp(NORMAL_S, MAX_BACKOFF_S);
                 self.next_at = now + self.backoff;
@@ -225,6 +284,7 @@ impl LimitsWatcher {
             return Ok("unavailable");
         };
         self.backoff = 0.0;
+        self.reported = None;
 
         if let Some(p) = &prev {
             if p.get("result") == Some(&reading) {
@@ -246,9 +306,7 @@ impl LimitsWatcher {
                 .map(py::py_str)
         });
         if let Some(stored) = stored {
-            let mut checked = py::from_timestamp_utc(now).ok_or("OverflowError")?;
-            checked.naive = checked.naive.with_nanosecond(0).ok_or("OverflowError")?;
-            let checked = checked.isoformat();
+            let checked = iso_at(now)?;
             let mut details = reading
                 .get("details")
                 .and_then(Value::as_object)
