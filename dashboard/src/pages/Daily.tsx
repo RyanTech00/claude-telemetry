@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { IconAlert } from "../components/icons";
 import { useUsageData } from "../hooks/useUsageData";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { fetchStatsExtra } from "../lib/api";
@@ -123,7 +124,7 @@ export function Daily() {
       {/* Weekly alert */}
       {view === "weekly" && weeklyAlert && (
         <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
-          <p className="text-xs text-amber-400">{"\u26A0\uFE0F"} {weeklyAlert}</p>
+          <p className="flex items-center gap-2 text-xs text-amber-400"><IconAlert size={14} className="shrink-0" /> {weeklyAlert}</p>
         </div>
       )}
 

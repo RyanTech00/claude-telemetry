@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { generateAgentConfig, type AgentConfig } from "../lib/api";
+import { IconAlert } from "../components/icons";
 import { CopyButton, OneTimeKeyModal, setupCommand, type OS } from "../components/MachineKey";
 
 function detectOS(): OS {
@@ -242,8 +243,9 @@ export function Deploy() {
               </pre>
               {cmd.note && <p className="mt-2 text-xs text-slate-400">{cmd.note}</p>}
               {cmd.warning && (
-                <p className="mt-2 text-xs text-amber-400">
-                  {"\u26A0\uFE0F"} {cmd.warning}
+                <p className="mt-2 flex items-start gap-2 text-xs text-amber-400">
+                  <IconAlert size={14} className="mt-px shrink-0" />
+                  <span>{cmd.warning}</span>
                 </p>
               )}
             </div>

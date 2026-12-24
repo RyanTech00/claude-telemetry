@@ -4,6 +4,10 @@ import { useAlertThresholds } from "../hooks/useAlertThresholds";
 import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { EmptyState } from "../components/EmptyState";
+import {
+  IconActivity, IconAlert, IconBulb, IconDollar, IconGauge, IconMonitor, IconOver, IconPiggy, IconSteady, IconTrend, IconTrendDown,
+  type IconProps,
+} from "../components/icons";
 import { EmptyInsights } from "../components/illustrations/EmptyInsights";
 import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { fetchTrends, fetchComparePeriods, type TrendsData, type ComparePeriodsData } from "../lib/api";
@@ -17,13 +21,13 @@ import {
 // --- Insight card (existing) ---
 
 interface InsightCardProps {
-  icon: string;
+  icon: (p: IconProps) => JSX.Element;
   title: string;
   text: string;
   color: "amber" | "rose" | "sky" | "emerald" | "violet";
 }
 
-function InsightCard({ icon, title, text, color }: InsightCardProps) {
+function InsightCard({ icon: Icon, title, text, color }: InsightCardProps) {
   const colorMap = {
     amber: "border-amber-500/20 bg-amber-500/5 text-amber-400",
     rose: "border-rose-500/20 bg-rose-500/5 text-rose-400",
@@ -34,7 +38,7 @@ function InsightCard({ icon, title, text, color }: InsightCardProps) {
   return (
     <div className={`rounded-xl border p-4 ${colorMap[color]}`}>
       <div className="flex items-center gap-2 mb-2">
-        <span className="text-lg">{icon}</span>
+        <Icon size={18} className="shrink-0" />
         <h3 className="text-sm font-medium">{title}</h3>
       </div>
       <p className="text-xs text-slate-400 leading-relaxed">{text}</p>
@@ -50,13 +54,13 @@ function TrendCard({ trends }: { trends: TrendsData }) {
   const dirColor = trends.direction === "up" ? "text-rose-400" : trends.direction === "down" ? "text-emerald-400" : "text-slate-400";
   const dirBg = trends.direction === "up" ? "border-rose-500/20 bg-rose-500/5" : trends.direction === "down" ? "border-emerald-500/20 bg-emerald-500/5" : "border-white/[0.06] bg-white/[0.02]";
   const dirLabel = trends.direction === "up" ? "Trending Up" : trends.direction === "down" ? "Trending Down" : "Stable";
-  const arrow = trends.direction === "up" ? "\u2191" : trends.direction === "down" ? "\u2193" : "\u2192";
+  const DirIcon = trends.direction === "up" ? IconTrend : trends.direction === "down" ? IconTrendDown : IconSteady;
 
   return (
     <div className={`rounded-xl border p-5 ${dirBg}`}>
       <div className="flex items-center justify-between mb-3">
         <div>
-          <h3 className={`text-sm font-semibold ${dirColor}`}>{arrow} {dirLabel}</h3>
+          <h3 className={`flex items-center gap-1.5 text-sm font-semibold ${dirColor}`}><DirIcon size={16} /> {dirLabel}</h3>
           <p className="text-[10px] text-slate-500 mt-0.5">Last {trends.days} days</p>
         </div>
         <div className="text-right">
@@ -323,34 +327,34 @@ export function Insights() {
     const savings = apiEquiv - prefs.plan_cost;
     const savingsPct = apiEquiv > 0 ? (savings / apiEquiv) * 100 : 0;
     if (savingsPct > 50) {
-      insights.push({ icon: "\uD83D\uDCB0", title: "Great Plan Value", text: `Saving ${savingsPct.toFixed(0)}% vs API pricing ($${apiEquiv.toFixed(0)} API equiv vs $${prefs.plan_cost}/mo plan).`, color: "emerald" });
+      insights.push({ icon: IconPiggy, title: "Great Plan Value", text: `Saving ${savingsPct.toFixed(0)}% vs API pricing ($${apiEquiv.toFixed(0)} API equiv vs $${prefs.plan_cost}/mo plan).`, color: "emerald" });
     } else if (savingsPct > 20) {
-      insights.push({ icon: "\uD83D\uDCCA", title: "Decent Plan Value", text: `Saving ${savingsPct.toFixed(0)}% vs API pricing. Your plan is paying off.`, color: "sky" });
+      insights.push({ icon: IconPiggy, title: "Decent Plan Value", text: `Saving ${savingsPct.toFixed(0)}% vs API pricing. Your plan is paying off.`, color: "sky" });
     } else if (savings > 0) {
-      insights.push({ icon: "\uD83D\uDCA1", title: "Low Plan Utilization", text: `Only saving ${savingsPct.toFixed(0)}% vs API. Consider if your plan tier matches your usage.`, color: "amber" });
+      insights.push({ icon: IconBulb, title: "Low Plan Utilization", text: `Only saving ${savingsPct.toFixed(0)}% vs API. Consider if your plan tier matches your usage.`, color: "amber" });
     } else {
-      insights.push({ icon: "\uD83D\uDCC9", title: "Under Plan Cost", text: `API equivalent ($${apiEquiv.toFixed(0)}/mo) is less than your plan ($${prefs.plan_cost}/mo). Consider downgrading.`, color: "rose" });
+      insights.push({ icon: IconTrendDown, title: "Under Plan Cost", text: `API equivalent ($${apiEquiv.toFixed(0)}/mo) is less than your plan ($${prefs.plan_cost}/mo). Consider downgrading.`, color: "rose" });
     }
   }
 
   if (rateLimits) {
     if (rateLimits.fiveHour != null && rateLimits.fiveHour > 70) {
-      insights.push({ icon: "\u26A0\uFE0F", title: "5-Hour Limit Warning", text: `5-hour rate limit at ${rateLimits.fiveHour.toFixed(0)}%. Consider switching to Sonnet for routine tasks.`, color: rateLimits.fiveHour > 90 ? "rose" : "amber" });
+      insights.push({ icon: IconGauge, title: "5-Hour Limit Warning", text: `5-hour rate limit at ${rateLimits.fiveHour.toFixed(0)}%. Consider switching to Sonnet for routine tasks.`, color: rateLimits.fiveHour > 90 ? "rose" : "amber" });
     }
     if (rateLimits.weekly != null && rateLimits.weekly > 80) {
-      insights.push({ icon: "\uD83D\uDEA8", title: "Weekly Limit Critical", text: `Weekly rate limit at ${rateLimits.weekly.toFixed(0)}%. Reduce Opus usage to avoid throttling.`, color: "rose" });
+      insights.push({ icon: IconAlert, title: "Weekly Limit Critical", text: `Weekly rate limit at ${rateLimits.weekly.toFixed(0)}%. Reduce Opus usage to avoid throttling.`, color: "rose" });
     }
   } else {
-    insights.push({ icon: "\uD83D\uDCA1", title: "Enable Rate Limit Tracking", text: "Run cc-telemetry setup-statusline to enable 5-hour and weekly rate limit monitoring.", color: "sky" });
+    insights.push({ icon: IconBulb, title: "Enable Rate Limit Tracking", text: "Run cc-telemetry setup-statusline to enable 5-hour and weekly rate limit monitoring.", color: "sky" });
   }
 
   for (const alert of thresholdAlerts) {
-    insights.push({ icon: "\u26A0\uFE0F", title: alert.type === "daily" ? "Daily Cost Alert" : "Weekly Cost Alert", text: alert.message, color: "rose" });
+    insights.push({ icon: IconDollar, title: alert.type === "daily" ? "Daily Cost Alert" : "Weekly Cost Alert", text: alert.message, color: "rose" });
   }
 
   const pace = calculateUsagePace(summary);
   if (pace) {
-    const trendIcon = pace.trend === "increasing" ? "\uD83D\uDCC8" : pace.trend === "decreasing" ? "\uD83D\uDCC9" : "\uD83D\uDCCA";
+    const trendIcon = pace.trend === "increasing" ? IconTrend : pace.trend === "decreasing" ? IconTrendDown : IconActivity;
     const trendLabel = pace.trend === "increasing" ? `up ${pace.trendPct.toFixed(0)}%` : pace.trend === "decreasing" ? `down ${Math.abs(pace.trendPct).toFixed(0)}%` : "steady";
     insights.push({ icon: trendIcon, title: "Usage Pace", text: `$${pace.avgDailyCost.toFixed(2)}/day avg | ~${formatTokens(pace.avgDailyTokens)} tokens/day | Projected: $${pace.projectedWeeklyCost.toFixed(0)}/week | Trend: ${trendLabel}`, color: pace.trend === "increasing" ? "amber" : pace.trend === "decreasing" ? "emerald" : "sky" });
   }
@@ -361,9 +365,9 @@ export function Insights() {
       if (!budget) continue;
       const pct = (proj.total_cost / budget) * 100;
       if (pct > 100) {
-        insights.push({ icon: "\u274C", title: "Over Budget", text: `${proj.project} over budget by $${(proj.total_cost - budget).toFixed(2)} ($${proj.total_cost.toFixed(2)}/$${budget})`, color: "rose" });
+        insights.push({ icon: IconOver, title: "Over Budget", text: `${proj.project} over budget by $${(proj.total_cost - budget).toFixed(2)} ($${proj.total_cost.toFixed(2)}/$${budget})`, color: "rose" });
       } else if (pct > 90) {
-        insights.push({ icon: "\uD83D\uDEA8", title: "Budget Warning", text: `${proj.project} at ${pct.toFixed(0)}% of monthly budget ($${proj.total_cost.toFixed(2)}/$${budget})`, color: "amber" });
+        insights.push({ icon: IconAlert, title: "Budget Warning", text: `${proj.project} at ${pct.toFixed(0)}% of monthly budget ($${proj.total_cost.toFixed(2)}/$${budget})`, color: "amber" });
       }
     }
   }
@@ -374,7 +378,7 @@ export function Insights() {
   const activeDays14 = summary.length;
   if (opusPct > 70 && activeDays14 > 0) {
     const weeklySavings = (opusCost / activeDays14) * 7 * 0.5 * 0.8;
-    insights.push({ icon: "\uD83D\uDCA1", title: "Model Optimization", text: `Opus accounts for ${opusPct.toFixed(0)}% of costs. Use /model sonnet for routine tasks. Est. savings: $${weeklySavings.toFixed(2)}/week.`, color: "amber" });
+    insights.push({ icon: IconBulb, title: "Model Optimization", text: `Opus accounts for ${opusPct.toFixed(0)}% of costs. Use /model sonnet for routine tasks. Est. savings: $${weeklySavings.toFixed(2)}/week.`, color: "amber" });
   }
 
   if (machines.length > 1) {
@@ -382,7 +386,7 @@ export function Insights() {
     const top = sorted[0];
     const active = machines.filter((m) => m.days_active > 0);
     const daily = active.reduce((s, m) => s + m.total_cost / Math.max(1, m.days_active), 0);
-    insights.push({ icon: "\uD83D\uDDA5\uFE0F", title: "Cross-Machine Usage", text: `$${daily.toFixed(2)}/day across ${active.length} machines. Top: "${top.machine_name}" ($${top.total_cost.toFixed(2)}).`, color: "sky" });
+    insights.push({ icon: IconMonitor, title: "Cross-Machine Usage", text: `$${daily.toFixed(2)}/day across ${active.length} machines. Top: "${top.machine_name}" ($${top.total_cost.toFixed(2)}).`, color: "sky" });
   }
 
   return (

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AgentConfig } from "../lib/api";
+import { IconKey } from "./icons";
 
 export type OS = "windows" | "linux" | "macos";
 
@@ -68,7 +69,7 @@ export function OneTimeKeyModal({
       <div className="absolute inset-0 bg-black/70" />
       <div className="relative z-10 w-full max-w-lg rounded-xl border border-amber-500/20 bg-slate-900 p-6 shadow-2xl">
         <div className="flex items-center gap-2 mb-3">
-          <span className="text-lg">{"\uD83D\uDD10"}</span>
+          <IconKey size={18} className="text-amber-400" />
           <h3 className="text-sm font-semibold text-amber-400">
             This machine's key
           </h3>
