@@ -218,7 +218,7 @@ export function releaseMessage(
   const what = highlights(release.body);
 
   const head = [
-    `🚀 <b>Claude Telemetry ${escapeHtml(release.version)} is out</b>`,
+    `<b>Claude Telemetry ${escapeHtml(release.version)} is out</b>`,
     `You have: dashboard ${escapeHtml(dashboardVersion)} · agents: ${agents}`,
     "",
     ...(what.length ? ["<b>What's new</b>", ...what.map((w) => `• ${w}`), ""] : []),
@@ -248,7 +248,7 @@ export function releaseMessage(
   const quote = kept.length ? [`<blockquote expandable><b>Full release notes</b>\n${kept.join("\n")}</blockquote>`] : [];
 
   const buttons: Array<Array<Record<string, string>>> = [];
-  if (canUpdate.length) buttons.push([{ text: "⬆️ Update agents now", callback_data: `upd:${release.version}` }]);
+  if (canUpdate.length) buttons.push([{ text: "Update agents now", callback_data: `upd:${release.version}` }]);
   buttons.push([{ text: "Release notes", url: release.url }]);
 
   return { text: [...head, ...quote, ...tail].join("\n"), reply_markup: { inline_keyboard: buttons }, canUpdate };

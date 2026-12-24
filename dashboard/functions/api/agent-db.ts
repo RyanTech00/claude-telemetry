@@ -46,7 +46,7 @@ async function markSeen(env: SbEnv, m: CallingMachine): Promise<void> {
  * An update asked for from Telegram ended: answer under that message. Agents
  * with the service key do this themselves; this one can't read the bot's token.
  */
-async function answerOnTelegram(env: SbEnv, machine: CallingMachine, updateId: string, ok: boolean, message: string): Promise<void> {
+async function answerOnTelegram(env: SbEnv, machine: CallingMachine, updateId: string, message: string): Promise<void> {
   const res = await sb(env, `agent_updates?id=eq.${updateId}&machine_id=eq.${machine.id}&select=requested_by,telegram_chat_id,telegram_message_id`);
   if (!res.ok) return;
   const row = ((await res.json()) as Array<{ requested_by: string | null; telegram_chat_id: number | null; telegram_message_id: number | null }>)[0];
@@ -56,7 +56,7 @@ async function answerOnTelegram(env: SbEnv, machine: CallingMachine, updateId: s
   if (!cfg?.bot_token || Number(cfg.chat_id) !== Number(row.telegram_chat_id)) return;
   await tg(cfg.bot_token, "sendMessage", {
     chat_id: cfg.chat_id,
-    text: `${ok ? "✅" : "❌"} <b>${escapeHtml(machine.name)}</b>: ${escapeHtml(message)}`,
+    text: `<b>${escapeHtml(machine.name)}</b>: ${escapeHtml(message)}`,
     parse_mode: "HTML",
     disable_web_page_preview: true,
     ...(row.telegram_message_id ? { reply_parameters: { message_id: row.telegram_message_id, allow_sending_without_reply: true } } : {}),
@@ -125,7 +125,7 @@ export async function onRequestPost({ request, env, waitUntil }: Ctx): Promise<R
   if (op.op === "update" && op.table === "agent_updates" && Array.isArray(rows) && rows.length > 0) {
     const patch = op.patch as { status: string; message?: string };
     const id = String((op.where as { id: unknown }).id);
-    if (patch.status !== "running") await later(answerOnTelegram(env, machine, id, patch.status === "done", patch.message ?? ""));
+    if (patch.status !== "running") await later(answerOnTelegram(env, machine, id, patch.message ?? ""));
   }
   return json({ rows: Array.isArray(rows) ? rows : [] });
 }

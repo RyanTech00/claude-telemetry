@@ -638,6 +638,47 @@ fn get_active_blocks(data: &dyn Data, _a: &Args) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+/// Readings older than this are marked: the agent asks Claude at least every
+/// 15 minutes, up to an hour apart when Anthropic asks it to slow down.
+const OLD_READING_MIN: i64 = 90;
+
+/// " (read 5 min ago)", so an old reading isn't taken for the current one.
+/// `details.checked_at` is when Claude last confirmed the same values.
+fn reading_age(r: &Row, now: chrono::DateTime<chrono::Utc>) -> String {
+    let time = |v: Option<&Value>| {
+        chrono::DateTime::parse_from_rfc3339(v?.as_str()?)
+            .ok()
+            .map(|t| t.with_timezone(&chrono::Utc))
+    };
+    let details = r.get("details");
+    let read = time(r.get("timestamp")).max(time(details.and_then(|d| d.get("checked_at"))));
+    let mut notes = Vec::new();
+    if let Some(t) = read {
+        let min = (now - t).num_minutes().max(0);
+        let ago = match min {
+            0 => "just now".into(),
+            1..=59 => format!("{min} min ago"),
+            60..=2879 => format!("{} h ago", min / 60),
+            _ => format!("{} days ago", min / 1440),
+        };
+        notes.push(format!("read {ago}"));
+        if min > OLD_READING_MIN {
+            notes.push("old reading, the current values may differ".into());
+        }
+    }
+    if details
+        .and_then(|d| d.get("login_error"))
+        .is_some_and(|e| !e.is_null())
+    {
+        notes.push("the Claude login expired there: run `claude auth login`".into());
+    }
+    if notes.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", notes.join("; "))
+    }
+}
+
 fn get_rate_limits(data: &dyn Data, a: &Args) -> Result<String, String> {
     data.connect()?;
     // One query per machine: the newest N rows overall can all come from one
@@ -710,7 +751,8 @@ fn get_rate_limits(data: &dyn Data, a: &Args) -> Result<String, String> {
         let (w5h, hot5) = pct("window_5h_percent")?;
         let (w1w, hot1) = pct("window_1w_percent")?;
         let warning = if hot5 || hot1 { " ⚠" } else { "" };
-        lines.push(format!("{name}: 5h={w5h}, weekly={w1w}{warning}"));
+        let age = reading_age(r, data.now());
+        lines.push(format!("{name}: 5h={w5h}, weekly={w1w}{warning}{age}"));
     }
     Ok(lines.join("\n"))
 }
@@ -1310,5 +1352,40 @@ mod tests {
     fn titles() {
         assert_eq!(title("machine_id"), "Machine Id");
         assert_eq!(title("period_a"), "Period A");
+    }
+}
+
+#[cfg(test)]
+mod reading_age_tests {
+    use super::*;
+
+    fn age(row: Value) -> String {
+        let now = chrono::DateTime::parse_from_rfc3339("2026-12-24T12:00:00Z").unwrap();
+        reading_age(row.as_object().unwrap(), now.with_timezone(&chrono::Utc))
+    }
+
+    #[test]
+    fn says_how_old_a_reading_is() {
+        assert_eq!(age(json!({})), "");
+        assert_eq!(
+            age(json!({"timestamp": "2026-12-24T11:55:00+00:00", "details": null})),
+            " (read 5 min ago)"
+        );
+        // Unchanged since the morning, but Claude confirmed it a moment ago.
+        assert_eq!(
+            age(json!({"timestamp": "2026-12-24T06:00:00+00:00",
+                "details": {"checked_at": "2026-12-24T12:00:00+00:00", "login_error": null}})),
+            " (read just now)"
+        );
+        assert_eq!(
+            age(json!({"timestamp": "2026-12-24T09:00:00+00:00",
+                "details": {"login_error": {"at": "2026-12-24T09:10:00+00:00"}}})),
+            " (read 3 h ago; old reading, the current values may differ; \
+             the Claude login expired there: run `claude auth login`)"
+        );
+        assert_eq!(
+            age(json!({"timestamp": "2026-12-20T12:00:00+00:00"})),
+            " (read 4 days ago; old reading, the current values may differ)"
+        );
     }
 }

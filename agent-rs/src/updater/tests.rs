@@ -257,7 +257,7 @@ fn installs_reports_and_replies() {
     assert!(sent[0].1["text"]
         .as_str()
         .unwrap()
-        .starts_with("✅ <b>desktop-main</b>: updated from"));
+        .starts_with("<b>desktop-main</b>: updated from"));
     assert_eq!(sent[0].1["chat_id"], 42);
     assert_eq!(sent[0].1["parse_mode"], "HTML");
     assert_eq!(sent[0].1["reply_parameters"]["message_id"], 7);
@@ -287,7 +287,7 @@ fn pip_failure_is_reported() {
         .contains("Could not find a version"));
     let sent = net.sent.borrow();
     let t = sent[0].1["text"].as_str().unwrap();
-    assert!(t.starts_with("❌"));
+    assert!(t.starts_with("<b>laptop</b>: update to ") && t.contains(" failed"));
     assert!(t.ends_with("Run `pip install --upgrade cc-telemetry` on that PC."));
 }
 

@@ -45,7 +45,7 @@ const sample = {
 };
 let t = fmt.toTelegram(sample, ORIGIN);
 check("Telegram: icon and bold title, bold from **, fields, tip in italics",
-  t.text.startsWith("🟠 <b>Weekly limit at 92%</b>") && t.text.includes("<b>92%</b>") && t.text.includes("Used: <b>92%</b>") &&
+  t.text.startsWith("<b>Warning · Weekly limit at 92%</b>") && t.text.includes("<b>92%</b>") && t.text.includes("Used: <b>92%</b>") &&
   t.text.includes("<i>Look under <b>Settings → Usage</b>.</i>"));
 const row = t.reply_markup.inline_keyboard[0];
 check("Telegram: an Open Limits button to the dashboard and a Mute 24 h button",
@@ -56,7 +56,7 @@ check("Telegram: text is escaped", fmt.toTelegram({ ...sample, title: "<b>x</b>"
 
 const d = fmt.toDiscord(sample, ORIGIN, NOW).embeds[0];
 check("Discord: one embed with a clickable title, colour by level, link and tip in the text, inline fields",
-  d.title === "🟠 Weekly limit at 92%" && d.url === `${ORIGIN}/limits` && d.color === 0xf59e0b &&
+  d.title === "Warning · Weekly limit at 92%" && d.url === `${ORIGIN}/limits` && d.color === 0xf59e0b &&
   d.description.includes("*Look under **Settings → Usage**.*") && d.description.includes(`[Open Limits →](${ORIGIN}/limits)`) &&
   d.fields.length === 2 && d.fields.every((f) => f.inline) && d.footer.text === "Claude Telemetry" && d.timestamp === NOW.toISOString());
 check("Discord: Discord's limits are respected",
@@ -218,14 +218,14 @@ const prefs = () => w.prefs[0];
 let r = await run();
 check("5-hour limit at 95%: one alert on Telegram and one on Discord",
   r.notifications_sent === 2 && sends().length === 1 && w.hooks.length === 1 &&
-  sends()[0].text.includes("5-hour limit at 95%") && w.hooks[0].body.embeds[0].title === "🟠 5-hour limit at 95%");
+  sends()[0].text.includes("5-hour limit at 95%") && w.hooks[0].body.embeds[0].title === "Warning · 5-hour limit at 95%");
 check("... the Telegram alert has the dashboard and mute buttons; Discord links to the dashboard",
   sends()[0].reply_markup.inline_keyboard[0][0].url === `${ORIGIN}/limits` && w.hooks[0].body.embeds[0].url === `${ORIGIN}/limits`);
 await run();
 check("... and not again in the same window", sends().length === 1 && w.hooks.length === 1);
 w.limits.window_5h_percent = 100;
 await run();
-check("reaching 100% in that window: one more, critical", sends().length === 2 && sends()[1].text.startsWith("🔴 <b>5-hour limit reached</b>"));
+check("reaching 100% in that window: one more, critical", sends().length === 2 && sends()[1].text.startsWith("<b>Critical · 5-hour limit reached</b>"));
 w.limits.five_hour_resets_at = new Date(Date.now() + 7 * H).toISOString();
 w.limits.window_5h_percent = 92;
 await run();
@@ -307,10 +307,10 @@ w.limits.window_5h_percent = 10;
 await run();
 const edit = tgCalls("editMessageText").at(-1)?.body;
 check("once the window is over: the message is edited to say so, quietly, without buttons",
-  edit?.message_id === 2 && edit.text.startsWith("✅ <s>5-hour limit reached</s>\nThe 5-hour limit reset on ") && !edit.reply_markup &&
+  edit?.message_id === 2 && edit.text.startsWith("<b>Resolved</b> · <s>5-hour limit reached</s>\nThe 5-hour limit reset on ") && !edit.reply_markup &&
   tgCalls("sendMessage").length === 2);
 const patch = w.hooks.find((h) => h.method === "PATCH");
-check("... on Discord too", patch?.body.embeds[0].title === "✅ Resolved · 5-hour limit reached" && patch.url.includes("/messages/13"));
+check("... on Discord too", patch?.body.embeds[0].title === "Resolved · 5-hour limit reached" && patch.url.includes("/messages/13"));
 check("... and only once", w.history.every((h) => h.resolved_at));
 await run();
 check("... later runs leave them alone", tgCalls("editMessageText").length === 1);
@@ -413,19 +413,19 @@ w.costs = [{ project: "my-project", total_cost: 3 }, { project: "other", total_c
 await say("/status");
 let out = sends().at(-1);
 check("/status: limits, spend, machines and the alert state, with an Open dashboard button",
-  out.text.includes("📊 <b>Status</b>") && out.text.includes("5-hour: <b>95%</b>") && out.text.includes("this month: <b>$24.50</b>") &&
-  out.text.includes("Desktop · online · 0.5.1") && out.text.includes("🔔 Alerts are on.") && out.reply_markup.inline_keyboard[0][0].url === `${ORIGIN}/`);
+  out.text.includes("<b>Status</b>") && out.text.includes("5-hour: <b>95%</b>") && out.text.includes("this month: <b>$24.50</b>") &&
+  out.text.includes("Desktop · online · 0.5.1") && out.text.includes("Alerts are on.") && out.reply_markup.inline_keyboard[0][0].url === `${ORIGIN}/`);
 await say("/limits");
 check("/limits: each limit with a bar and its reset", sends().at(-1).text.includes("<code>▓▓▓▓▓▓▓▓▓▓</code>") && sends().at(-1).text.includes("resets"));
 await say("/today");
 check("/today: spend today and the top projects", sends().at(-1).text.includes("Today: <b>$4.50</b>") && sends().at(-1).text.includes("• my-project: $3.00"));
 await say("/mute 2h");
 check("/mute 2h: saved, and the reply says until when",
-  Math.abs(Date.parse(prefs().telegram.muted_until) - (Date.now() + 2 * H)) < 60_000 && sends().at(-1).text.startsWith("🔕 Alerts muted until"));
+  Math.abs(Date.parse(prefs().telegram.muted_until) - (Date.now() + 2 * H)) < 60_000 && sends().at(-1).text.startsWith("Alerts muted until"));
 await say("/status");
 check("... /status shows it", sends().at(-1).text.includes("Alerts muted until"));
 await say("/unmute");
-check("/unmute: cleared", prefs().telegram.muted_until === null && sends().at(-1).text === "🔔 Alerts are back on.");
+check("/unmute: cleared", prefs().telegram.muted_until === null && sends().at(-1).text === "Alerts are back on.");
 await say("hi");
 check("anything else: the help", sends().at(-1).text.startsWith("<b>Claude Telemetry</b>") && sends().at(-1).text.includes("/mute 2h"));
 const before = sends().length;
@@ -463,7 +463,7 @@ const call = async (handler, path, body) => {
 reset();
 r = await call(notifications.onRequestPost, "/api/notifications", { action: "test_webhook", url: "https://discord.com/api/webhooks/1/tok" });
 check("webhook test: sent from the server in the real layout",
-  r.status === 200 && w.hooks[0].body.embeds[0].title === "✅ Discord alerts are working" && w.hooks[0].body.embeds[0].url === `${ORIGIN}/settings`);
+  r.status === 200 && w.hooks[0].body.embeds[0].title === "Discord alerts are working" && w.hooks[0].body.embeds[0].url === `${ORIGIN}/settings`);
 w.hookStatus = 404;
 r = await call(notifications.onRequestPost, "/api/notifications", { action: "test_webhook", url: "https://discord.com/api/webhooks/1/tok" });
 check("... a refused test says why", r.status === 502 && /deleted/.test(r.data.error));
@@ -471,7 +471,7 @@ r = await call(notifications.onRequestPost, "/api/notifications", { action: "tes
 check("... http or other junk is refused before sending", r.status === 400);
 r = await call(telegram.onRequestPost, "/api/telegram", { action: "test" });
 check("Telegram test: the real layout, marked as a test, no mute button",
-  r.status === 200 && sends().at(-1).text.startsWith("✅ <b>Telegram alerts are working</b>") &&
+  r.status === 200 && sends().at(-1).text.startsWith("<b>Telegram alerts are working</b>") &&
   sends().at(-1).reply_markup.inline_keyboard[0].length === 1);
 const testRef = sends().length;
 await call(telegram.onRequestPost, "/api/telegram", { action: "test" });

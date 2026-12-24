@@ -120,7 +120,7 @@ export async function deliver(
   return sent;
 }
 
-/** Edit the messages whose period is over ("✅ Resolved"), without a notification. */
+/** Edit the messages whose period is over ("Resolved"), without a notification. */
 export async function resolveDue(env: SbEnv, userId: string, target: Target, now = new Date()): Promise<number> {
   return resolveRows(env, target, await openRows(env, { user_id: `eq.${userId}`, channel: `eq.${target.channel}`, resolve_at: `lt.${now.toISOString()}` }));
 }

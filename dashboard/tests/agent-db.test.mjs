@@ -153,7 +153,7 @@ check("not JSON: 400; far too big: 413", (await call("nope")).status === 400 && 
 await call({ op: "update", table: "agent_updates", patch: { status: "running" }, where: { id: 7, status: "pending" } });
 check("an update that starts sends nothing on Telegram", w.tg.length === 0);
 await call({ op: "update", table: "agent_updates", patch: { status: "done", message: "updated <ok>" }, where: { id: 7 } });
-check("one that ends is answered under the message that asked", w.tg.length === 1 && w.tg[0].body.text === "✅ <b>Desk &lt;1&gt;</b>: updated &lt;ok&gt;" && w.tg[0].body.reply_parameters.message_id === 9);
+check("one that ends is answered under the message that asked", w.tg.length === 1 && w.tg[0].body.text === "<b>Desk &lt;1&gt;</b>: updated &lt;ok&gt;" && w.tg[0].body.reply_parameters.message_id === 9);
 w.update.telegram_chat_id = 43;
 await call({ op: "update", table: "agent_updates", patch: { status: "failed", message: "x" }, where: { id: 7 } });
 check("... never in another chat", w.tg.length === 1);

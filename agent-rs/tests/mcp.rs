@@ -116,11 +116,17 @@ fn same_text_as_the_python_server() {
         let tool = c["tool"].as_str().unwrap();
         let r = call_tool(&d, tool, c["arguments"].as_object().unwrap());
         let text = r["content"][0]["text"].as_str().unwrap();
+        // The age of a reading is new in the Rust server.
+        let without_age: Vec<&str> = text
+            .lines()
+            .map(|l| l.split(" (read ").next().unwrap())
+            .collect();
+        let without_age = without_age.join("\n");
         let expected = c["text"].as_str().unwrap();
         let same = if tool == "compare_periods" {
             same_movers(expected, text)
         } else {
-            text == expected
+            text == expected || (tool == "get_rate_limits" && without_age == expected)
         };
         if !same || r["isError"] != c["isError"] {
             failures.push(format!(
@@ -172,7 +178,7 @@ fn stdio_loop_with_fake_data() {
     assert_eq!(lines[0]["result"]["protocolVersion"], "2024-11-05");
     let rl = lines[1]["result"]["content"][0]["text"].as_str().unwrap();
     assert!(
-        rl.starts_with("Rate limit status\n\nTestUser-PC: 5h=42.2%, weekly=61.0%\n"),
+        rl.starts_with("Rate limit status\n\nTestUser-PC: 5h=42.2%, weekly=61.0% (read "),
         "{rl}"
     );
     assert_eq!(lines[2]["result"]["isError"], true);
