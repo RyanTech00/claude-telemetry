@@ -89,7 +89,7 @@ function getCommands(
       label: "Verify",
       code: "cc-telemetry doctor",
       warning: os === "windows"
-        ? "Run PowerShell as Administrator if the service check fails."
+        ? "A failed check says how to fix it. No administrator rights are needed."
         : undefined,
     },
   ];

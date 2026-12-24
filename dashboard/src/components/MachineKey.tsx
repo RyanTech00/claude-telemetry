@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import type { AgentConfig } from "../lib/api";
 import { IconKey } from "./icons";
 
@@ -64,7 +65,8 @@ export function OneTimeKeyModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  return (
+  // On the body: an animated parent would keep it inside the page area.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       <div className="absolute inset-0 bg-black/70" />
       <div className="relative z-10 w-full max-w-lg rounded-xl border border-amber-500/20 bg-slate-900 p-6 shadow-2xl">
@@ -107,6 +109,7 @@ export function OneTimeKeyModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
