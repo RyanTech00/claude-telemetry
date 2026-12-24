@@ -6,6 +6,7 @@ import { usePreferences } from "../hooks/usePreferences";
 import { PLAN_COSTS, planCost } from "../lib/subscription";
 import { daysAgo, today } from "../lib/dateUtils";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
+import { MachineAccess } from "../components/MachineAccess";
 import { RetentionSection } from "../components/RetentionSection";
 import { DatabaseSection } from "../components/DatabaseSection";
 import { VersionsSection } from "../components/VersionsSection";
@@ -21,6 +22,9 @@ interface Machine {
   sync_interval_minutes?: number | null;
   is_active: boolean;
   created_at: string;
+  /** Last time it used its own key; null: it still has the project's full key (migration 011) */
+  own_key_at?: string | null;
+  read_all?: boolean;
 }
 
 const DEFAULT_NOTIF: NotificationPrefs = {
@@ -643,6 +647,7 @@ export function Settings({ section }: { section?: string }) {
           </div>
         )}
       </div>
+          <MachineAccess machines={machines} onChange={loadMachines} />
           <VersionsSection />
         </>
       )}

@@ -1,7 +1,6 @@
 import { useState, useEffect } from "react";
 import { generateAgentConfig, type AgentConfig } from "../lib/api";
-
-type OS = "windows" | "linux" | "macos";
+import { CopyButton, OneTimeKeyModal, setupCommand, type OS } from "../components/MachineKey";
 
 function detectOS(): OS {
   const ua = navigator.userAgent.toLowerCase();
@@ -66,23 +65,9 @@ function getCommands(
   config: AgentConfig,
   machineName: string,
 ): CommandStep[] {
-  const isWin = os === "windows";
   const install = installStep(method, os);
 
-  // The key goes in an environment variable, not on the command line, where
-  // other programs on the machine could see it.
-  const setupCmd = isWin
-    ? [
-        `$env:CC_TELEMETRY_SUPABASE_KEY = "PASTE_YOUR_KEY_HERE"`,
-        `cc-telemetry setup --non-interactive --name "${machineName}" --supabase-url "${config.supabase_url}" --machine-id "${config.machine_id}"`,
-        `Remove-Item Env:CC_TELEMETRY_SUPABASE_KEY`,
-      ].join("\n")
-    : [
-        `CC_TELEMETRY_SUPABASE_KEY="PASTE_YOUR_KEY_HERE" cc-telemetry setup --non-interactive \\`,
-        `  --name "${machineName}" \\`,
-        `  --supabase-url "${config.supabase_url}" \\`,
-        `  --machine-id "${config.machine_id}"`,
-      ].join("\n");
+  const setupCmd = setupCommand(os, config, machineName);
 
   return [
     {
@@ -96,104 +81,17 @@ function getCommands(
       label: "Run setup wizard",
       code: setupCmd,
       warning:
-        "Paste the service key from the previous step. The wizard configures hooks, MCP server, statusline, and daemon automatically.",
+        "Paste the machine's key from the previous step. The wizard configures hooks, MCP server, statusline, and daemon automatically.",
     },
     {
       step: "3",
       label: "Verify",
       code: "cc-telemetry doctor",
-      warning: isWin
+      warning: os === "windows"
         ? "Run PowerShell as Administrator if the service check fails."
         : undefined,
     },
   ];
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      onClick={() => {
-        navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }}
-      className="rounded-md border border-white/[0.06] bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white"
-    >
-      {copied ? "Copied!" : "Copy"}
-    </button>
-  );
-}
-
-function OneTimeKeyModal({
-  serviceKey,
-  onClose,
-}: {
-  serviceKey: string;
-  onClose: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [onClose]);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(serviceKey);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/70" />
-      <div className="relative z-10 w-full max-w-lg rounded-xl border border-amber-500/20 bg-slate-900 p-6 shadow-2xl">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="text-lg">{"\uD83D\uDD10"}</span>
-          <h3 className="text-sm font-semibold text-amber-400">
-            Service Key — One-Time View
-          </h3>
-        </div>
-
-        <p className="text-xs text-slate-400 mb-4">
-          This key will only be shown <span className="font-semibold text-white">once</span>.
-          Copy it now and paste it in Step 2 of the setup commands.
-        </p>
-
-        <div className="relative rounded-lg bg-slate-950 border border-white/[0.06] p-4">
-          <code className="block break-all font-mono text-xs text-amber-300 select-all">
-            {serviceKey}
-          </code>
-          <button
-            onClick={handleCopy}
-            className="absolute top-2 right-2 rounded-md bg-amber-500/20 px-3 py-1.5 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/30"
-          >
-            {copied ? "Copied!" : "Copy Key"}
-          </button>
-        </div>
-
-        <div className="mt-4 rounded-lg border border-rose-500/20 bg-rose-500/5 p-3">
-          <p className="text-[11px] text-rose-400">
-            {"\u26A0\uFE0F"} After closing this dialog, the key cannot be retrieved.
-            If you lose it, go to Supabase Dashboard {"\u2192"} Settings {"\u2192"} API {"\u2192"} service_role.
-          </p>
-        </div>
-
-        <div className="mt-5 flex justify-end">
-          <button
-            onClick={onClose}
-            className="rounded-lg bg-white/[0.06] px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.1]"
-          >
-            I've copied the key — close
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 export function Deploy() {
@@ -225,8 +123,8 @@ export function Deploy() {
     try {
       const cfg = await generateAgentConfig(machineName.trim(), os);
       setConfig(cfg);
-      // Show the service key in a one-time modal
-      setOneTimeKey(cfg.service_key);
+      // Show the machine's key once
+      setOneTimeKey(cfg.api_key);
       setShowKeyModal(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to generate config");
@@ -356,7 +254,7 @@ export function Deploy() {
       {/* One-time key modal */}
       {showKeyModal && oneTimeKey && (
         <OneTimeKeyModal
-          serviceKey={oneTimeKey}
+          machineKey={oneTimeKey}
           onClose={handleCloseKeyModal}
         />
       )}

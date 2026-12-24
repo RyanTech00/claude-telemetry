@@ -375,7 +375,11 @@ impl Host for RealHost {
         let mut opts = CycleOpts::new(Mode::Daemon);
         opts.interval_minutes = Some(interval);
         opts.verbose = self.verbose;
-        sync::run_cycle(config, &opts)
+        let r = sync::run_cycle(config, &opts);
+        if r.is_ok() {
+            crate::own_key::move_over(config);
+        }
+        r
     }
 
     fn check_update(&mut self, config: &Config) -> bool {

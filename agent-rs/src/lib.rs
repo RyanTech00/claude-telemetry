@@ -25,6 +25,7 @@ pub mod hook_sync;
 pub mod limits_watch;
 pub mod mcp;
 pub mod migrate;
+pub mod own_key;
 pub mod plan_usage;
 pub mod service;
 pub mod setup;

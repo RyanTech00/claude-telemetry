@@ -1,6 +1,6 @@
 [package]
 name = "cc-telemetry"
-version = "0.5.2"
+version = "0.6.0"
 edition = "2021"
 description = "Claude Code usage tracker: reads the local Claude Code logs, prices them like ccusage and syncs them to your Supabase"
 license = "MIT"

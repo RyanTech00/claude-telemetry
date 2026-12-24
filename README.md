@@ -74,6 +74,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
    8. [`supabase/migrations/008_plan_usage.sql`](supabase/migrations/008_plan_usage.sql)
    9. [`supabase/migrations/009_versions_and_updates.sql`](supabase/migrations/009_versions_and_updates.sql)
    10. [`supabase/migrations/010_app_settings.sql`](supabase/migrations/010_app_settings.sql)
+   11. [`supabase/migrations/011_machine_keys.sql`](supabase/migrations/011_machine_keys.sql)
 
    Or skip this step: once the dashboard is up and you've signed in, *Settings → Data* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
@@ -196,7 +197,7 @@ Coming from the Python agent (0.4.x)? `pip install -U cc-telemetry` installs the
   ```
 - **Supabase sign-ups**: turn off *Authentication → Sign In / Providers → Allow new users to sign up*. The dashboard creates the accounts it needs for allowed emails itself.
 - **API proxy**: All Supabase keys are server-side only (Cloudflare Pages Functions). Zero secrets in the browser bundle, and the browser gets a strict Content-Security-Policy.
-- **Agents**: the config (`~/.claude-telemetry/config.json`) holds the service key and is readable only by you. `setup --non-interactive` reads the key from `CC_TELEMETRY_SUPABASE_KEY`, so it stays out of the process list. Agents call Supabase over HTTPS only and don't follow redirects with the key.
+- **Agents**: each machine sends its data to the dashboard with its own key, which only opens that machine's data; the service key stays on the server. A new key (*Settings → Machines & versions*) shuts the old one out at once. The key is kept in `~/.claude-telemetry/config.json`, readable only by you, and setup reads it from `CC_TELEMETRY_MACHINE_KEY` so it stays out of the process list. Agents before 0.6 hold the service key instead; after updating they move over by themselves. Then replace the service key in Supabase (and in the dashboard's secrets), so old copies stop working.
 - **Database**: Row-Level Security on every table, and the `anon` / `authenticated` roles have no access at all; only the service key reads or writes.
 - **Reporting a problem**: see [SECURITY.md](SECURITY.md).
 

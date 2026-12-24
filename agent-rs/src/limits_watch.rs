@@ -107,12 +107,7 @@ type DbFactory = Box<dyn Fn(&Config) -> Result<Box<dyn LimitsDb>, String> + Send
 /// database to write to.
 pub fn enabled(config: &Config) -> bool {
     let off = |name: &str| matches!(config.feature(name), Some(Value::Bool(false)));
-    let set = |k: &str| config.get(k).is_some_and(py::truthy);
-    !off("plan_usage")
-        && !off("limits_watch")
-        && set("machine_id")
-        && set("supabase_url")
-        && set("supabase_service_key")
+    !off("plan_usage") && !off("limits_watch") && crate::supabase::is_configured(config)
 }
 
 fn top_percent(reading: &Value) -> f64 {

@@ -189,9 +189,9 @@ export async function fetchRateLimits(machineId?: string, limit?: string, since?
 
 export interface AgentConfig {
   machine_id: string;
+  /** This machine's own key, shown once */
   api_key: string;
-  supabase_url: string;
-  service_key: string;
+  dashboard_url: string;
 }
 
 export async function generateAgentConfig(
@@ -199,6 +199,16 @@ export async function generateAgentConfig(
   os: string,
 ): Promise<AgentConfig> {
   return postJson("generate-agent-config", { name, os });
+}
+
+/** Replaces a machine's key: the old one stops working at once. */
+export function newMachineKey(id: string): Promise<AgentConfig & { machine: { id: string; name: string; os: string | null } }> {
+  return postJson("machine-access", { action: "new_key", id });
+}
+
+/** Lets a machine read the usage of every machine (MCP answers), or only its own. */
+export function setMachineReadAll(id: string, value: boolean): Promise<{ ok: true }> {
+  return postJson("machine-access", { action: "read_all", id, value });
 }
 
 // --- Machine management ---

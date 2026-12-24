@@ -663,11 +663,16 @@ pub fn cmd_sync(args: &[String]) -> i32 {
     opts.daily_only = a.flag("--daily-only");
     opts.force = a.flag("--force");
     match run_cycle_counted(&config, &opts) {
-        Ok((_, 0)) => 0,
+        Ok((_, 0)) => {
+            if crate::own_key::move_over(&config) {
+                println!("\nThis computer now uses its own key; the database key was removed from its config.");
+            }
+            0
+        }
         Ok(_) => 1,
         Err(e) => {
             eprintln!("\n  ERROR: {e}");
-            eprintln!("  Check your supabase_url and supabase_service_key in config.");
+            eprintln!("  Run 'cc-telemetry doctor' to see what is wrong.");
             1
         }
     }
