@@ -23,7 +23,7 @@
 
 CLI tools like [ccusage](https://github.com/ryoppippi/ccusage) and ccost are single-machine. If you use Claude Code across multiple PCs, you have no unified view of your total spending.
 
-**claude-telemetry** solves this with an Elastic/Wazuh-style architecture: a lightweight native agent on each PC (one ~3 MB binary, no Python or Node.js) auto-syncs usage data to a central Supabase database, and a React dashboard shows everything aggregated with filters by machine, project, model, and time period.
+**claude-telemetry** solves this with an Elastic/Wazuh-style architecture: a lightweight native agent on each PC (one ~3 MB binary, no Python or Node.js) sends its usage to your dashboard with its own key, a central Supabase database stores it, and the React dashboard shows everything aggregated with filters by machine, project, model, and time period.
 
 The agent reads Claude Code's JSONL logs itself and prices them with the same rules as [ccusage](https://github.com/ryoppippi/ccusage) (deduplication, LiteLLM prices, long-context and fast-mode rates), so its numbers match ccusage's without running it. It syncs after every Claude Code answer through hooks, with the daemon as a backup.
 
@@ -32,8 +32,8 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - Multi-PC aggregation with per-machine tracking
 - Auto-sync daemon (Elastic/Wazuh style agent)
 - Dark-mode dashboard with interactive charts (Recharts)
-- **5-hour block tracking** with active block card, burn rate, and multi-PC timeline
-- **Plan vs API cost comparison** (Pro/Max 5x/Max 20x/Custom)
+- **5-hour windows** with the real limit from Claude, the pace and what each window cost, per PC
+- **Plan vs API cost comparison** (your plan is detected from Claude, nothing to pick; or enter your own price)
 - **Plan limits from Claude** (5-hour session, weekly, per model), kept up to date every few minutes and refreshed in place on open pages
 - **Usage pace calculator** with trend detection
 - **Project budget tracker** with alerts at 90%/100%
@@ -42,19 +42,20 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - Model mix analysis (Opus/Sonnet/Haiku breakdown)
 - Reasoning effort breakdown (low → max) per model and per machine, read directly from Claude Code transcripts
 - Sign in with a code from your Telegram bot, or a Supabase magic link; email whitelist
-- Cloudflare Workers proxy (zero exposed keys in frontend)
-- Deploy page with copy-paste agent install commands
+- **A key for each machine** that only opens that machine's data; replace it from Settings if you lose a computer
+- Cloudflare Workers proxy: the Supabase service key never leaves the server
+- Deploy page with copy-paste install commands (script, cargo or pip)
 - Statusline auto-setup for rate limit tracking
 - Export data as CSV/JSON
 - **Native agent** — one small binary per OS that reads and prices the logs itself, with the same results as ccusage
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
 - **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
-- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack/JSON webhooks, for project budgets and plan limits at 90% and 100%, plan renewals and new releases (on Telegram with a button that updates your agents). Each alert goes out once per channel, in your time zone, with a link to the right page; the Telegram bot also answers `/status`, `/limits`, `/today` and `/mute 2h`
+- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack/JSON webhooks, for project budgets and plan limits at 90% and 100%, plan limits that stopped updating (an expired Claude login), plan renewals and new releases (on Telegram with a button that updates your agents). Each alert goes out once per channel, in your time zone, with a link to the right page; the Telegram bot also answers `/status`, `/limits`, `/today` and `/mute 2h`
 - **Every Claude model** — families and versions (Opus, Sonnet, Haiku, Fable, and future ones) are detected from your data
 - **Light and dark theme** — or follow the system setting
 - **Setup wizard** (`cc-telemetry setup`) — one command configures hooks, MCP, statusline, daemon
-- **Doctor** (`cc-telemetry doctor`) — 10-point health check for all components
+- **Doctor** (`cc-telemetry doctor`) — 13-point health check for all components
 - **Data retention policy** — daily cleanup keeps the database inside the Supabase free tier, with storage usage in Settings
 
 ## Quick Start
@@ -74,8 +75,9 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
    8. [`supabase/migrations/008_plan_usage.sql`](supabase/migrations/008_plan_usage.sql)
    9. [`supabase/migrations/009_versions_and_updates.sql`](supabase/migrations/009_versions_and_updates.sql)
    10. [`supabase/migrations/010_app_settings.sql`](supabase/migrations/010_app_settings.sql)
+   11. [`supabase/migrations/011_machine_keys.sql`](supabase/migrations/011_machine_keys.sql)
 
-   Or skip this step: once the dashboard is up and you've signed in, *Settings → Database* applies them for you with a Supabase access token (it also does this on every future upgrade).
+   Or skip this step: once the dashboard is up and you've signed in, *Settings → Data* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
    - **Site URL:** `https://your-app.pages.dev`
    - **Redirect URLs:** add same URL
@@ -111,7 +113,9 @@ curl -fsSL https://github.com/RyanTech00/claude-telemetry/releases/latest/downlo
 # Windows (PowerShell):
 irm https://github.com/RyanTech00/claude-telemetry/releases/latest/download/install.ps1 | iex
 
-# Setup wizard (configures hooks, MCP, statusline, daemon — all in one)
+# Setup (configures hooks, MCP, statusline, daemon — all in one).
+# Open Deploy in your dashboard to register this PC: it gives you the whole
+# command, or the address, machine id and key the wizard asks for.
 cc-telemetry setup
 
 # Verify
@@ -131,6 +135,16 @@ cc-telemetry setup
 
 Coming from the Python agent (0.4.x)? `pip install -U cc-telemetry` installs the native one, and `cc-telemetry migrate` points the service, hooks, status line and MCP server at it (it also runs by itself the first time).
 
+## Screenshots
+
+Sample data.
+
+| Plan limits | 5-hour windows |
+|---|---|
+| ![Plan limits from Claude](docs/screenshot-limits.png) | ![The current 5-hour window on each PC](docs/screenshot-blocks.png) |
+| **Machines, keys and versions** | **Alerts** |
+| ![Settings: each machine's key and the versions](docs/screenshot-machines.png) | ![Settings: alerts and where to send them](docs/screenshot-alerts.png) |
+
 ## Architecture
 
 ![Architecture](docs/architecture.svg)
@@ -141,14 +155,15 @@ Coming from the Python agent (0.4.x)? `pip install -U cc-telemetry` installs the
 |---|---|
 | **Overview** | Total cost, daily chart, model pie, machine cards, plan savings, rate limits |
 | **Daily** | Stacked area chart with daily/weekly toggle, top 10 days, hour heatmap |
-| **Blocks** | 5-hour block timeline, active block card, burn rate, multi-PC table |
+| **Blocks** | The 5-hour limit, the current window on each PC, recent windows |
+| **Limits** | Plan limits over time, weekly pace, subscription and renewal |
 | **Projects** | Cost by project, pie distribution, budget progress bars, full table |
 | **Models** | Opus/Sonnet/Haiku breakdown, mix over time, savings alert |
 | **Machines** | Per-machine cards, comparison chart, daily pace, status badges |
-| **Deploy** | Generate agent install commands with one-click copy, statusline setup |
+| **Deploy** | Registers a new machine, shows its key once and the commands to copy |
 | **Sessions** | Paginated table with sorting, filters by machine/project/type |
 | **Insights** | Plan value, burn rate, rate limits, budgets, trend analysis, cross-machine |
-| **Settings** | Plan selection, project budgets, alert thresholds, machine management, export |
+| **Settings** | General, Alerts, Budgets, Machines & versions (keys, updates), Data (database updates, retention, export) |
 
 ## CLI Reference
 
@@ -166,7 +181,7 @@ Coming from the Python agent (0.4.x)? `pip install -U cc-telemetry` installs the
 
 | Command | Description |
 |---|---|
-| `cc-telemetry sync` | Manual sync to Supabase |
+| `cc-telemetry sync` | Manual sync |
 | `cc-telemetry sync --verbose` | Sync with detailed output |
 | `cc-telemetry sync --force` | Re-sync all data |
 | `cc-telemetry status` | Show config and last sync |
@@ -196,7 +211,7 @@ Coming from the Python agent (0.4.x)? `pip install -U cc-telemetry` installs the
   ```
 - **Supabase sign-ups**: turn off *Authentication → Sign In / Providers → Allow new users to sign up*. The dashboard creates the accounts it needs for allowed emails itself.
 - **API proxy**: All Supabase keys are server-side only (Cloudflare Pages Functions). Zero secrets in the browser bundle, and the browser gets a strict Content-Security-Policy.
-- **Agents**: the config (`~/.claude-telemetry/config.json`) holds the service key and is readable only by you. `setup --non-interactive` reads the key from `CC_TELEMETRY_SUPABASE_KEY`, so it stays out of the process list. Agents call Supabase over HTTPS only and don't follow redirects with the key.
+- **Agents**: each machine sends its data to the dashboard with its own key, which only opens that machine's data; the service key stays on the server. A new key (*Settings → Machines & versions*) shuts the old one out at once. The key is kept in `~/.claude-telemetry/config.json`, readable only by you, and setup reads it from `CC_TELEMETRY_MACHINE_KEY` so it stays out of the process list. Agents before 0.6 hold the service key instead; after updating they move over by themselves. Then replace the service key in Supabase (and in the dashboard's secrets), so old copies stop working.
 - **Database**: Row-Level Security on every table, and the `anon` / `authenticated` roles have no access at all; only the service key reads or writes.
 - **Reporting a problem**: see [SECURITY.md](SECURITY.md).
 
@@ -279,11 +294,15 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.5.0** — the native agent. The agent is now one small Rust binary per OS (about 3 MB) instead of a Python package: it reads and prices Claude Code's logs itself (same numbers as ccusage, without running it), so Python and Node.js are no longer needed. Install it with `pip`, `cargo binstall`, or the one-line script for Windows, macOS and Linux. `cc-telemetry migrate` moves an existing 0.4.x machine over: service, hooks, status line and MCP server (it also runs by itself the first time). The dashboard reads the latest release from the GitHub feed when the API rate limit is hit.
+Latest: **v0.6.0** — a key for each machine. Agents send their data through your dashboard with a key that only opens that machine's data, so the Supabase service key stays on the server. Also: an alert when the plan limits stop updating, your plan detected from Claude, Settings in tabs, and clearer 5-hour windows. Upgrading: redeploy the dashboard, apply migration `011` from *Settings → Data*, update the agents, then replace the service key ([steps](https://claude-telemetry.ryanbarbosa.com/guide/upgrading#to-v0-6-0)).
+
+v0.5.1 — alerts without a scheduler: the agents ask the dashboard for the alert checks, alerts rebuilt with Telegram commands, a security audit, and signed releases.
+
+v0.5.0 — the native agent. The agent is now one small Rust binary per OS (about 3 MB) instead of a Python package: it reads and prices Claude Code's logs itself (same numbers as ccusage, without running it), so Python and Node.js are no longer needed. Install it with `pip`, `cargo binstall`, or the one-line script for Windows, macOS and Linux. `cc-telemetry migrate` moves an existing 0.4.x machine over: service, hooks, status line and MCP server (it also runs by itself the first time). The dashboard reads the latest release from the GitHub feed when the API rate limit is hit.
 
 v0.4.1 — bug fixes: the MCP server starts again (v0.4.0 had a SyntaxError in `mcp_server.py`), session project names with ccusage 20, daily usage no longer lost in timezones behind UTC, projects that map to one name are added up instead of keeping the biggest, the daemon survives a half-written config, `cc-telemetry sync` exits 1 when an upload fails, `doctor` checks that the MCP server starts, and the MCP rate limits show every machine. Upgrade with `pip install -U cc-telemetry`.
 
-v0.4.0 — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
+v0.4.0 — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Data* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
 
 ## License
 

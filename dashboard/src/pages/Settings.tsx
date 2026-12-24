@@ -1,10 +1,12 @@
 import { useState, useEffect, useCallback } from "react";
 import { fetchMachines, deleteMachine, downloadExport, fetchNotificationHistory, fetchProjectCosts, testWebhook } from "../lib/api";
-import type { NotificationPrefs, SentAlert } from "../lib/api";
+import type { NotificationPrefs, SentAlert, UserPreferences } from "../lib/api";
 import { getStatusDisplay, formatDateTime, formatRelative } from "../lib/machineStatus";
 import { usePreferences } from "../hooks/usePreferences";
+import { PLAN_COSTS, planCost } from "../lib/subscription";
 import { daysAgo, today } from "../lib/dateUtils";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
+import { MachineAccess } from "../components/MachineAccess";
 import { RetentionSection } from "../components/RetentionSection";
 import { DatabaseSection } from "../components/DatabaseSection";
 import { VersionsSection } from "../components/VersionsSection";
@@ -20,6 +22,9 @@ interface Machine {
   sync_interval_minutes?: number | null;
   is_active: boolean;
   created_at: string;
+  /** Last time it used its own key; null: it still has the project's full key (migration 011) */
+  own_key_at?: string | null;
+  read_all?: boolean;
 }
 
 const DEFAULT_NOTIF: NotificationPrefs = {
@@ -94,6 +99,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
   const savedOff = !!notif.webhook_url && !notif.webhook_enabled && notif.webhook_error;
 
   return (
+    <div className="grid items-start gap-5 lg:grid-cols-2">
     <div className="card p-4 space-y-4">
       <div>
         <h3 className="text-sm font-medium">Notifications</h3>
@@ -118,7 +124,7 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
             onChange={(e) => update({ types: { ...types, rate_limit: e.target.checked } })}
             className="rounded border-white/[0.1] bg-white/[0.05]"
           />
-          <span className="text-xs text-slate-300">A plan limit (5-hour, weekly or a model's weekly) reaches 90% and 100%</span>
+          <span className="text-xs text-slate-300">A plan limit (5-hour, weekly or a model's weekly) reaches 90% and 100%, or the limits stop updating</span>
         </label>
         <label className="flex items-center gap-2 cursor-pointer">
           <input
@@ -140,8 +146,21 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
         </label>
       </div>
 
-      <TelegramSetup />
+      <RecentAlerts />
 
+      <p className="text-[10px] text-slate-600">
+        Checked every 15 minutes while an agent (0.5.1 or newer) is running. An external scheduler can also POST to{" "}
+        <code className="text-slate-400">/api/cron-check-notifications</code> with the{" "}
+        <code className="text-slate-400">X-Cron-Secret</code> header.
+      </p>
+    </div>
+
+    <div className="card p-4 space-y-4">
+      <div>
+        <h3 className="text-sm font-medium">Where to send them</h3>
+        <p className="mt-0.5 text-xs text-slate-500">Telegram, a webhook, or both.</p>
+      </div>
+      <TelegramSetup />
       <div className="rounded-xl border border-white/[0.06] p-3 space-y-3">
       <p className="text-xs font-medium text-slate-200">Webhook <span className="font-normal text-slate-500">· Discord, Slack or any JSON endpoint</span></p>
       <div>
@@ -180,19 +199,105 @@ function NotificationsSection({ prefs, save }: { prefs: { notifications?: Notifi
         </p>
       )}
       </div>
-
-      <RecentAlerts />
-
-      <p className="text-[10px] text-slate-600">
-        Checked every 15 minutes while an agent (0.5.1 or newer) is running. An external scheduler can also POST to{" "}
-        <code className="text-slate-400">/api/cron-check-notifications</code> with the{" "}
-        <code className="text-slate-400">X-Cron-Secret</code> header.
-      </p>
+    </div>
     </div>
   );
 }
 
-export function Settings() {
+const TABS = [
+  { id: "general", label: "General" },
+  { id: "alerts", label: "Alerts" },
+  { id: "budgets", label: "Budgets" },
+  { id: "machines", label: "Machines & versions" },
+  { id: "data", label: "Data" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+
+const HAND_PICKED: Array<{ value: string; label: string; cost: number | null }> = [
+  { value: "none", label: "Not selected", cost: null },
+  ...Object.entries(PLAN_COSTS).map(([name, cost]) => ({
+    value: name.toLowerCase().replace(" ", ""),
+    label: `${name} ($${cost}/mo)`,
+    cost,
+  })),
+];
+
+/** What you pay for Claude. It follows the plan Claude reports; a custom price is for anything else. */
+function PlanSection({ prefs, save }: { prefs: UserPreferences; save: (data: Partial<UserPreferences>) => void }) {
+  const detected = prefs.plan_detected ?? null;
+  const price = planCost(detected);
+  const custom = prefs.plan_name === "custom";
+  // Only while Claude's plan (or its price) isn't known is there something to pick.
+  const pick = !custom && price == null;
+
+  return (
+    <div className="card p-4">
+      <h3 className="text-sm font-medium">Your plan</h3>
+      <p className="mb-3 mt-0.5 text-xs text-slate-500">Used to compare what you pay with API prices.</p>
+
+      {!custom && price != null && (
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="font-mono text-xl font-semibold text-white">
+            {detected} <span className="text-sm font-normal text-slate-400">${price}/mo</span>
+          </p>
+          <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">Detected</span>
+        </div>
+      )}
+
+      {pick && (
+        <>
+          <p className="mb-2 text-xs text-slate-400">
+            {detected
+              ? `Claude says you're on ${detected}, which has no fixed price here. Enter what you pay.`
+              : "Detected from Claude after the agent's next sync. Until then you can pick it:"}
+          </p>
+          {!detected && (
+            <select
+              value={prefs.plan_name === "auto" || !prefs.plan_name ? "none" : prefs.plan_name}
+              onChange={(e) =>
+                save({ plan_name: e.target.value, plan_cost: HAND_PICKED.find((p) => p.value === e.target.value)?.cost ?? null })
+              }
+              aria-label="Select plan"
+              className="w-full rounded-lg border border-white/[0.06] bg-slate-800 px-3 py-1.5 text-sm text-white outline-none"
+            >
+              {HAND_PICKED.map((p) => (
+                <option key={p.value} value={p.value}>{p.label}</option>
+              ))}
+            </select>
+          )}
+        </>
+      )}
+
+      {custom && (
+        <label className="block text-xs text-slate-400">
+          What you pay per month ($)
+          <input
+            type="number"
+            min="0"
+            step="any"
+            defaultValue={prefs.plan_cost ?? ""}
+            onBlur={(e) => {
+              const val = e.target.value ? parseFloat(e.target.value) : null;
+              if (val !== prefs.plan_cost) save({ plan_cost: val });
+            }}
+            placeholder="150"
+            className="mt-1 w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-1.5 text-sm font-mono text-white outline-none focus:border-sky-500/50"
+          />
+        </label>
+      )}
+
+      <button
+        onClick={() => save(custom ? { plan_name: "auto", plan_cost: price } : { plan_name: "custom", plan_cost: prefs.plan_cost })}
+        className="mt-3 text-[11px] font-medium text-sky-400 hover:text-sky-300"
+      >
+        {custom ? `Use the detected plan${detected ? ` (${detected})` : ""}` : "I pay a different price"}
+      </button>
+    </div>
+  );
+}
+
+export function Settings({ section }: { section?: string }) {
+  const tab: Tab = TABS.find((t) => t.id === section)?.id ?? "general";
   const { prefs, save } = usePreferences();
   const [machines, setMachines] = useState<Machine[]>([]);
   const [loading, setLoading] = useState(true);
@@ -312,120 +417,29 @@ export function Settings() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-5xl space-y-5">
       <h2 className="text-xl font-semibold">Settings</h2>
 
-      <AppearanceSection />
-
-      {/* Machines list */}
-      <div className="card p-4">
-        <h3 className="mb-3 text-sm font-medium">Registered Machines</h3>
-        {loading ? (
-          <p className="text-xs text-slate-500">Loading...</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-white/[0.06] text-slate-500">
-                  <th className="pb-2 text-left font-medium">Name</th>
-                  <th className="pb-2 text-left font-medium">OS</th>
-                  <th className="pb-2 text-left font-medium">Hostname</th>
-                  <th className="pb-2 text-left font-medium">Last Sync</th>
-                  <th className="pb-2 text-left font-medium">Status</th>
-                  <th className="pb-2 text-right font-medium"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {machines.map((m) => {
-                  const badge = getStatusDisplay(m.last_sync_at, undefined, m.sync_interval_minutes);
-                  return (
-                    <tr
-                      key={m.id}
-                      className="border-b border-white/[0.03] hover:bg-white/[0.02]"
-                    >
-                      <td className="py-2 font-medium">{m.name}</td>
-                      <td className="py-2 text-slate-400">{m.os || "—"}</td>
-                      <td className="py-2 font-mono text-slate-400">
-                        {m.hostname || "—"}
-                      </td>
-                      <td className="py-2 font-mono text-slate-400">
-                        {formatDateTime(m.last_sync_at) || "never"}
-                      </td>
-                      <td className="py-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`inline-flex h-2 w-2 rounded-full ${badge.color}`} />
-                          <span className="text-slate-500">{badge.label}</span>
-                        </div>
-                      </td>
-                      <td className="py-2 text-right">
-                        <button
-                          onClick={() => setDeleteTarget({ id: m.id, name: m.name })}
-                          className="rounded px-2 py-1 text-[10px] font-medium text-rose-400 hover:bg-rose-500/10"
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+      <div role="tablist" aria-label="Settings" className="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-white/[0.06]">
+        {TABS.map((t) => (
+          <a
+            key={t.id}
+            href={`#settings/${t.id}`}
+            role="tab"
+            aria-selected={tab === t.id}
+            className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+              tab === t.id ? "border-sky-400 text-white" : "border-transparent text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            {t.label}
+          </a>
+        ))}
       </div>
 
-      {/* Your Plan */}
-      <div className="card p-4">
-        <h3 className="mb-3 text-sm font-medium">Your Plan</h3>
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs text-slate-400 mb-1">Plan tier</label>
-            <select
-              value={prefs.plan_name || "none"}
-              onChange={(e) => {
-                const name = e.target.value;
-                const costs: Record<string, number | null> = {
-                  none: null,
-                  pro: 20,
-                  max5x: 100,
-                  max20x: 200,
-                  custom: prefs.plan_cost,
-                };
-                save({ plan_name: name, plan_cost: costs[name] ?? null });
-              }}
-              aria-label="Select plan"
-              className="w-full rounded-lg border border-white/[0.06] bg-slate-800 px-3 py-1.5 text-sm text-white outline-none"
-            >
-              <option value="none">Not selected</option>
-              <option value="pro">Pro ($20/mo)</option>
-              <option value="max5x">Max 5x ($100/mo)</option>
-              <option value="max20x">Max 20x ($200/mo)</option>
-              <option value="custom">Custom</option>
-            </select>
-          </div>
-          {prefs.plan_name === "custom" && (
-            <div>
-              <label className="block text-xs text-slate-400 mb-1">
-                Monthly cost ($)
-              </label>
-              <input
-                type="number"
-                value={prefs.plan_cost ?? ""}
-                onChange={(e) => {
-                  const val = e.target.value ? parseFloat(e.target.value) : null;
-                  save({ plan_cost: val });
-                }}
-                placeholder="150"
-                className="w-full rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-1.5 text-sm font-mono outline-none focus:border-sky-500/50"
-              />
-            </div>
-          )}
-        </div>
-        <p className="mt-2 text-[10px] text-slate-600">
-          Used to calculate savings vs API pricing on the Overview page.
-        </p>
-      </div>
-
+      {tab === "general" && (
+        <div className="grid items-start gap-5 lg:grid-cols-2">
+          <div className="lg:col-span-2"><AppearanceSection /></div>
+          <PlanSection prefs={prefs} save={save} />
       {/* Authorized emails */}
       <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Authorized Emails</h3>
@@ -436,17 +450,33 @@ export function Settings() {
             ))}
           </ul>
         ) : (
-          <p className="text-xs text-slate-500">No email restrictions configured (all emails allowed).</p>
+          <p className="text-xs text-slate-500">None found. Without ALLOWED_EMAILS nobody can sign in.</p>
         )}
         <p className="mt-3 text-[10px] text-slate-600">
           To add or remove emails, update the ALLOWED_EMAILS secret in Cloudflare:{" "}
           <code className="text-slate-400">npx wrangler pages secret put ALLOWED_EMAILS</code>
         </p>
       </div>
+      {/* About */}
+      <div className="card p-4">
+        <h3 className="mb-2 text-sm font-medium">About</h3>
+        <p className="text-xs text-slate-400">
+          Claude Telemetry v{__APP_VERSION__}
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          Open-source centralized token usage tracking for Claude Code.
+        </p>
+      </div>
+        </div>
+      )}
 
+      {tab === "alerts" && (
+        <>
+          <NotificationsSection prefs={prefs} save={save} />
       {/* Alert thresholds */}
       <div className="card p-4">
-        <h3 className="mb-3 text-sm font-medium">Alert Thresholds</h3>
+        <h3 className="mb-1 text-sm font-medium">Spending warnings in the dashboard</h3>
+        <p className="mb-3 text-xs text-slate-500">Adds a red number next to Insights in the menu when you spend more than this. Not sent to Telegram.</p>
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label className="block text-xs text-slate-400 mb-1">
@@ -478,7 +508,11 @@ export function Settings() {
           Save Thresholds
         </button>
       </div>
+        </>
+      )}
 
+      {tab === "budgets" && (
+        <>
       {/* Project Budgets */}
       <div className="card p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -552,19 +586,76 @@ export function Settings() {
           Projects without a budget won't trigger alerts. Clear a field to remove its budget.
         </p>
       </div>
+        </>
+      )}
 
-      {/* Notifications */}
-      <NotificationsSection prefs={prefs} save={save} />
+      {tab === "machines" && (
+        <>
+      {/* Machines list */}
+      <div className="card p-4">
+        <h3 className="mb-3 text-sm font-medium">Registered Machines</h3>
+        {loading ? (
+          <p className="text-xs text-slate-500">Loading...</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-white/[0.06] text-slate-500">
+                  <th className="pb-2 text-left font-medium">Name</th>
+                  <th className="pb-2 text-left font-medium">OS</th>
+                  <th className="pb-2 text-left font-medium">Hostname</th>
+                  <th className="pb-2 text-left font-medium">Last Sync</th>
+                  <th className="pb-2 text-left font-medium">Status</th>
+                  <th className="pb-2 text-right font-medium"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {machines.map((m) => {
+                  const badge = getStatusDisplay(m.last_sync_at, undefined, m.sync_interval_minutes);
+                  return (
+                    <tr
+                      key={m.id}
+                      className="border-b border-white/[0.03] hover:bg-white/[0.02]"
+                    >
+                      <td className="py-2 font-medium">{m.name}</td>
+                      <td className="py-2 text-slate-400">{m.os || "—"}</td>
+                      <td className="py-2 font-mono text-slate-400">
+                        {m.hostname || "—"}
+                      </td>
+                      <td className="py-2 font-mono text-slate-400">
+                        {formatDateTime(m.last_sync_at) || "never"}
+                      </td>
+                      <td className="py-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className={`inline-flex h-2 w-2 rounded-full ${badge.color}`} />
+                          <span className="text-slate-500">{badge.label}</span>
+                        </div>
+                      </td>
+                      <td className="py-2 text-right">
+                        <button
+                          onClick={() => setDeleteTarget({ id: m.id, name: m.name })}
+                          className="rounded px-2 py-1 text-[10px] font-medium text-rose-400 hover:bg-rose-500/10"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+          <MachineAccess machines={machines} onChange={loadMachines} />
+          <VersionsSection />
+        </>
+      )}
 
-      {/* Versions */}
-      <VersionsSection />
-
-      {/* Database schema */}
-      <DatabaseSection />
-
-      {/* Data retention */}
-      <RetentionSection />
-
+      {tab === "data" && (
+        <div className="grid items-start gap-5 lg:grid-cols-2">
+          <div className="space-y-5">
+            <DatabaseSection />
       {/* Export */}
       <div className="card p-4">
         <h3 className="mb-3 text-sm font-medium">Export Data</h3>
@@ -589,17 +680,10 @@ export function Settings() {
           </button>
         </div>
       </div>
-
-      {/* About */}
-      <div className="card p-4">
-        <h3 className="mb-2 text-sm font-medium">About</h3>
-        <p className="text-xs text-slate-400">
-          Claude Telemetry v{__APP_VERSION__}
-        </p>
-        <p className="mt-1 text-xs text-slate-500">
-          Open-source centralized token usage tracking for Claude Code.
-        </p>
-      </div>
+          </div>
+          <RetentionSection />
+        </div>
+      )}
 
       <ConfirmDeleteModal
         machineName={deleteTarget?.name || ""}

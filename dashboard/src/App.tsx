@@ -35,8 +35,15 @@ const PAGE_TITLES: Record<string, string> = {
   settings: "Settings",
 };
 
+/** "settings/alerts" → the Settings page, on its Alerts tab. */
+function splitPage(page: string): { base: string; section?: string } {
+  const [base, section] = page.split("/");
+  return { base, section };
+}
+
 function PageRouter({ page }: { page: string }) {
-  switch (page) {
+  const { base, section } = splitPage(page);
+  switch (base) {
     case "daily":
       return <Daily />;
     case "limits":
@@ -56,7 +63,7 @@ function PageRouter({ page }: { page: string }) {
     case "insights":
       return <Insights />;
     case "settings":
-      return <Settings />;
+      return <Settings section={section} />;
     default:
       return <Overview />;
   }
@@ -69,7 +76,14 @@ function AuthenticatedApp() {
     const hash = window.location.hash.slice(1);
     // Don't use auth-callback as a page
     if (hash.startsWith("auth-callback")) return "overview";
-    return hash || "overview";
+    if (hash) return hash;
+    // Alerts link to /limits, /projects...: open that page, at its usual address.
+    const path = window.location.pathname.replace(/^\/|\/$/g, "");
+    if (PAGE_TITLES[splitPage(path).base]) {
+      window.history.replaceState({}, "", `/#${path}`);
+      return path;
+    }
+    return "overview";
   });
 
   const navigate = (newPage: string) => {
@@ -120,15 +134,16 @@ function DashboardShell({ page, onNavigate }: { page: string; onNavigate: (p: st
   const dateRange = useMemo(() => ({ start: daysAgo(14), end: today() }), []);
   const { summary } = useUsageData(dateRange);
   const alerts = useAlertThresholds(summary);
+  const { base } = splitPage(page);
 
   return (
     <Layout
-      title={PAGE_TITLES[page] || "Overview"}
-      activePage={page}
+      title={PAGE_TITLES[base] || "Overview"}
+      activePage={base}
       onNavigate={onNavigate}
       alertCount={alerts.length}
     >
-      {page !== "settings" && <DbUpdateBanner onOpen={() => onNavigate("settings")} />}
+      {page !== "settings/data" && <DbUpdateBanner onOpen={() => onNavigate("settings/data")} />}
       <PageRouter page={page} />
     </Layout>
   );

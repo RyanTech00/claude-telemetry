@@ -78,11 +78,18 @@ pub fn effective_interval(config: &Config, interval: u64) -> u64 {
     }
 }
 
-/// `min(interval * 60 * 2^(failures-1), 3600)` seconds.
+/// The first retries after a failed sync: most failures are a computer that
+/// just woke up and has no network for a moment.
+pub const QUICK_RETRIES_S: [u64; 3] = [60, 120, 300];
+
+/// Seconds until the next try: the quick retries (never slower than the
+/// normal interval), then `min(interval * 60 * 2^n, 3600)`.
 pub fn backoff_seconds(interval: u64, failures: u32) -> u64 {
-    let factor = 1u64
-        .checked_shl(failures.saturating_sub(1))
-        .unwrap_or(u64::MAX);
+    let quick = QUICK_RETRIES_S.len() as u32;
+    if let Some(s) = QUICK_RETRIES_S.get(failures.saturating_sub(1) as usize) {
+        return (*s).min(interval.saturating_mul(60));
+    }
+    let factor = 1u64.checked_shl(failures - quick - 1).unwrap_or(u64::MAX);
     interval
         .saturating_mul(60)
         .saturating_mul(factor)
@@ -368,7 +375,11 @@ impl Host for RealHost {
         let mut opts = CycleOpts::new(Mode::Daemon);
         opts.interval_minutes = Some(interval);
         opts.verbose = self.verbose;
-        sync::run_cycle(config, &opts)
+        let r = sync::run_cycle(config, &opts);
+        if r.is_ok() {
+            crate::own_key::move_over(config);
+        }
+        r
     }
 
     fn check_update(&mut self, config: &Config) -> bool {
@@ -535,12 +546,20 @@ mod tests {
 
     #[test]
     fn backoff() {
-        assert_eq!(backoff_seconds(15, 1), 900);
-        assert_eq!(backoff_seconds(15, 2), 1800);
-        assert_eq!(backoff_seconds(15, 3), 3600);
+        // A computer that just woke up: soon, whatever the interval.
+        for interval in [15, 60] {
+            assert_eq!(backoff_seconds(interval, 1), 60);
+            assert_eq!(backoff_seconds(interval, 2), 120);
+            assert_eq!(backoff_seconds(interval, 3), 300);
+        }
+        // Still failing: slower and slower, an hour at most.
+        assert_eq!(backoff_seconds(15, 4), 900);
+        assert_eq!(backoff_seconds(15, 5), 1800);
+        assert_eq!(backoff_seconds(15, 6), 3600);
         assert_eq!(backoff_seconds(15, 9), 3600);
+        assert_eq!(backoff_seconds(60, 4), 3600);
         assert_eq!(backoff_seconds(1, 200), 3600);
-        assert_eq!(backoff_seconds(5, 1), 300);
+        assert_eq!(backoff_seconds(1, 3), 60, "never slower than the interval");
     }
 
     #[test]
@@ -630,9 +649,10 @@ mod tests {
             Err("offline".into()),
             Err("offline".into()),
             Ok(vec![]),
+            Err("offline".into()),
         ]);
         run_loop(&mut f, 15);
-        assert_eq!(f.sync_times[..4], [0.0, 900.0, 2700.0, 3600.0]);
+        assert_eq!(f.sync_times[..5], [0.0, 60.0, 180.0, 1080.0, 1140.0]);
     }
 
     #[test]

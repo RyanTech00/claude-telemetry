@@ -1,7 +1,7 @@
 # Migrations
 
 Run in order. The dashboard bundles these files at build time and can apply the
-ones a database is missing (*Settings → Database*); you can also paste them into
+ones a database is missing (*Settings → Data*); you can also paste them into
 the Supabase SQL Editor yourself.
 
 Rules for a new migration:

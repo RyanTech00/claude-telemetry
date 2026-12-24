@@ -126,12 +126,12 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       });
     }
   } catch {
-    text = "Couldn't ask the agents to update: the database needs an update first (Settings → Database).";
+    text = "Couldn't ask the agents to update: the database needs an update first (Settings → Data).";
   }
   await answer(text.length > 190 ? `${text.slice(0, 187)}…` : text);
   await tg(token, "sendMessage", {
     chat_id: cfg.chat_id,
-    text: `⏳ ${text}${DASHBOARD_VERSION !== latest.version ? `\nThe dashboard is on ${DASHBOARD_VERSION}: redeploy it for ${latest.version}.` : ""}`,
+    text: `${text}${DASHBOARD_VERSION !== latest.version ? `\nThe dashboard is on ${DASHBOARD_VERSION}: redeploy it for ${latest.version}.` : ""}`,
     reply_parameters: { message_id: cq.message.message_id, allow_sending_without_reply: true },
   });
   return json({ ok: true });

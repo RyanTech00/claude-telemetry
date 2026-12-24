@@ -47,7 +47,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const r = await requestAgentUpdates(env, latest.version, { via: "dashboard", userId: user.id });
       return json({ ...r, message: describe(r, latest.version) });
     } catch {
-      return json({ error: "The database needs an update first (Settings → Database)." }, 409);
+      return json({ error: "The database needs an update first (Settings → Data)." }, 409);
     }
   }
 

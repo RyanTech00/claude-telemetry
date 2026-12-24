@@ -4,7 +4,7 @@
  * The dashboard reaches Supabase through PostgREST with the service key, which
  * can read and write rows but cannot change the schema. Changing the schema
  * needs the Supabase Management API and a personal access token, which the user
- * pastes once in Settings → Database:
+ * pastes once in Settings → Data:
  *
  *   - the token is used for this one request and then dropped: never stored,
  *     logged or sent back, and only ever sent to api.supabase.com;
@@ -41,6 +41,7 @@ export const MARKERS: Array<[number, string]> = [
   [8, "rate_limits?select=details&limit=0"],
   [9, "agent_updates?select=id&limit=0"],
   [10, "app_settings?select=key&limit=0"],
+  [11, "machines?select=own_key_at,read_all&limit=0"],
 ];
 
 // Any constant: serializes updaters on the same database.

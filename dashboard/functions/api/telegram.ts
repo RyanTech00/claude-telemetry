@@ -185,7 +185,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       // Acknowledge the updates so they are not read again.
       await tg(current.bot_token, "getUpdates", { offset: match.update_id + 1, timeout: 0 });
       await saveConfig(env, userId, cfg);
-      await sendTelegram(current.bot_token, chat.id, `✅ <b>Connected</b>\n${HELP.split("\n").slice(1).join("\n")}`);
+      await sendTelegram(current.bot_token, chat.id, `<b>Connected</b>\n${HELP.split("\n").slice(1).join("\n")}`);
       return json(publicView(await ensureWebhook(env, userId, cfg, new URL(request.url).origin)));
     }
 

@@ -1,0 +1,125 @@
+import { useState } from "react";
+import { newMachineKey, setMachineReadAll, type AgentConfig } from "../lib/api";
+import { CopyButton, OneTimeKeyModal, setupCommand, type OS } from "./MachineKey";
+
+interface Machine {
+  id: string;
+  name: string;
+  os: string | null;
+  own_key_at?: string | null;
+  read_all?: boolean;
+}
+
+function osOf(os: string | null): OS {
+  const s = (os ?? "").toLowerCase();
+  return s.includes("win") && !s.includes("darwin") ? "windows" : s.includes("mac") || s.includes("darwin") ? "macos" : "linux";
+}
+
+/** Settings → Machines & versions: which key each machine uses, and what it may read. */
+export function MachineAccess({ machines, onChange }: { machines: Machine[]; onChange: () => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [made, setMade] = useState<{ config: AgentConfig; name: string; os: OS } | null>(null);
+  const [key, setKey] = useState<string | null>(null);
+
+  // Before migration 011 there is nothing to show or change here.
+  if (!machines.some((m) => m.read_all !== undefined)) return null;
+  const full = machines.filter((m) => !m.own_key_at);
+
+  const run = async (id: string, what: () => Promise<void>) => {
+    setBusy(id);
+    setError(null);
+    try {
+      await what();
+      onChange();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't work. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <div className="card p-4">
+      <h3 className="text-sm font-medium">Access</h3>
+      <p className="mb-3 mt-0.5 text-xs text-slate-500">
+        Each machine sends its data with its own key, which only opens its own data. If you lose a computer, give it a new key here: the
+        old one stops working at once.
+      </p>
+
+      <ul className="divide-y divide-white/[0.04]">
+        {machines.map((m) => (
+          <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5 text-xs">
+            <span className="min-w-[8rem] flex-1 font-medium text-slate-200">{m.name}</span>
+            <span
+              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
+                m.own_key_at ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"
+              }`}
+            >
+              {m.own_key_at ? "Own key" : "Not on its own key yet"}
+            </span>
+            <label className="flex cursor-pointer items-center gap-2 text-slate-400">
+              <input
+                type="checkbox"
+                checked={!!m.read_all}
+                disabled={busy === m.id}
+                onChange={(e) => run(m.id, async () => void (await setMachineReadAll(m.id, e.target.checked)))}
+                className="rounded border-white/[0.1] bg-white/[0.05]"
+              />
+              Can read all machines
+            </label>
+            {asking === m.id ? (
+              <span className="flex items-center gap-2">
+                <span className="text-slate-400">It stops syncing until you set it up again.</span>
+                <button
+                  disabled={busy === m.id}
+                  onClick={() =>
+                    run(m.id, async () => {
+                      const r = await newMachineKey(m.id);
+                      setAsking(null);
+                      setMade({ config: r, name: m.name, os: osOf(m.os) });
+                      setKey(r.api_key);
+                    })
+                  }
+                  className="rounded bg-rose-500/20 px-2 py-1 font-medium text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
+                >
+                  Replace key
+                </button>
+                <button onClick={() => setAsking(null)} className="px-1 py-1 text-slate-400 hover:text-slate-200">Cancel</button>
+              </span>
+            ) : (
+              <button onClick={() => setAsking(m.id)} className="rounded px-2 py-1 font-medium text-sky-400 hover:bg-sky-500/10">
+                New key
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
+
+      {made && (
+        <div className="mt-3 rounded-lg border border-white/[0.06] p-3">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <p className="text-xs text-slate-300">
+              Run this on <span className="font-medium text-white">{made.name}</span>, with the key you copied:
+            </p>
+            <CopyButton text={setupCommand(made.os, made.config, made.name)} />
+          </div>
+          <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-300">
+            {setupCommand(made.os, made.config, made.name)}
+          </pre>
+        </div>
+      )}
+
+      <p className="mt-3 text-[11px] text-slate-500">
+        "Can read all machines" is for the answers inside Claude Code (MCP): without it, a machine only sees its own usage.
+        {full.length > 0 &&
+          " Machines not on their own key yet still hold the project's full key. They change by themselves after updating to 0.6. Once all have, replace the service key in Supabase, so the old copies stop working."}
+      </p>
+
+      {key && <OneTimeKeyModal machineKey={key} onClose={() => setKey(null)} />}
+    </div>
+  );
+}

@@ -42,6 +42,9 @@ pub const USER_AGENT: &str = "cc-telemetry";
 pub const TIMEOUT: u64 = 20;
 /// Renew only once the token has been expired this long.
 pub const EXPIRY_GRACE_MS: f64 = 60_000.0;
+/// A login Anthropic refused to renew is not sent again for this long (only a
+/// new login fixes it; the daily try is in case the refusal was a mistake).
+pub const REFUSED_RETRY_S: f64 = 24.0 * 3600.0;
 /// A reading this fresh is shared with the next caller.
 pub const SHARE_S: f64 = 30.0;
 
@@ -111,6 +114,7 @@ pub struct PlanUsage {
     pub(crate) subscription_cache: PathBuf,
     pub(crate) read_lock: PathBuf,
     pub(crate) last_reading: PathBuf,
+    pub(crate) refused_login: PathBuf,
     pub(crate) http: Box<HttpFn>,
     pub(crate) keychain: Box<KeychainFn>,
     pub(crate) log: Box<LogFn>,
@@ -138,6 +142,7 @@ impl PlanUsage {
             subscription_cache: dir.join("subscription.json"),
             read_lock: dir.join(".plan_usage_read.lock"),
             last_reading: dir.join("plan_usage_last.json"),
+            refused_login: dir.join("login_refused.json"),
             http: Box::new(real_http),
             keychain: Box::new(read_keychain),
             log: Box::new(crate::logging::write),
@@ -231,6 +236,27 @@ impl PlanUsage {
         }
     }
 
+    /// The refusal on file for this refresh token: (first refused, last tried).
+    fn refusal(&self, refresh: &Value) -> Option<(f64, f64)> {
+        let text = std::fs::read_to_string(&self.refused_login).ok()?;
+        let v: Value = serde_json::from_str(&text).ok()?;
+        if v.get("login")?.as_str()? != login_id(refresh) {
+            return None; // another login since then
+        }
+        Some((number(v.get("at")?)?, number(v.get("tried_at")?)?))
+    }
+
+    /// When Anthropic refused to renew the login now in the credentials file
+    /// (epoch seconds), or None when it still works or was replaced.
+    pub fn login_refused_at(&self) -> Option<f64> {
+        let full = self.read_credentials().ok()?;
+        let oauth = full.get("claudeAiOauth")?.as_object()?;
+        if !expired(oauth, None) {
+            return None;
+        }
+        self.refusal(oauth.get("refreshToken")?).map(|(at, _)| at)
+    }
+
     fn read_credentials(&self) -> Result<Map<String, Value>, Fail> {
         let text =
             std::fs::read_to_string(&self.credentials).map_err(|_| Fail::Unexpected("OSError"))?;
@@ -252,6 +278,10 @@ impl PlanUsage {
             return Ok(Some(oauth));
         }
         let refresh = oauth["refreshToken"].clone();
+        let refused = self.refusal(&refresh);
+        if refused.is_some_and(|(_, tried)| (0.0..REFUSED_RETRY_S).contains(&(now_s() - tried))) {
+            return Ok(None);
+        }
         let mut body = Map::new();
         body.insert("grant_type".into(), json!("refresh_token"));
         body.insert("refresh_token".into(), refresh.clone());
@@ -274,9 +304,22 @@ impl PlanUsage {
         })?;
         let data = match data {
             Value::Object(d) if status == 200 && d.get("access_token").is_some_and(truthy) => d,
+            _ if matches!(status, 400 | 401) => {
+                let now = now_s();
+                let note = json!({
+                    "login": login_id(&refresh),
+                    "at": refused.map_or(now, |(at, _)| at),
+                    "tried_at": now,
+                });
+                let _ = write_atomic(&self.refused_login, ".tmp", &dumps(&note, false, false));
+                self.warn(&format!(
+                    "Plan usage: the Claude login has expired (HTTP {status}). Run `claude auth login`; plan limits stop until then."
+                ));
+                return Ok(None);
+            }
             _ => {
                 self.warn(&format!(
-                    "Plan usage: renewing the Claude login failed (HTTP {status}). Run `claude` and /login."
+                    "Plan usage: renewing the Claude login failed (HTTP {status}). Trying again later."
                 ));
                 return Ok(None);
             }
@@ -529,6 +572,11 @@ pub fn expired(oauth: &Map<String, Value>, now_ms: Option<f64>) -> bool {
         return false;
     }
     now_ms.unwrap_or_else(|| now_s() * 1000.0) > exp + EXPIRY_GRACE_MS
+}
+
+/// Names a login without keeping its token: a short hash of the refresh token.
+fn login_id(refresh: &Value) -> String {
+    crate::util::sha256_hex(py::py_str(refresh).as_bytes())[..16].to_string()
 }
 
 fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -930,6 +978,12 @@ pub(crate) fn remember_at(
 /// `plan_usage.last_reading()` from the shared file.
 pub fn last_reading() -> Option<Map<String, Value>> {
     PlanUsage::new().last_reading()
+}
+
+/// When Anthropic refused this computer's Claude login, if it did
+/// (`PlanUsage::login_refused_at`).
+pub fn login_refused_at() -> Option<f64> {
+    PlanUsage::new().login_refused_at()
 }
 
 /// `plan_usage.remember(...)` into the shared file.

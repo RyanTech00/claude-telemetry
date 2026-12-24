@@ -107,7 +107,7 @@ export function Limits() {
             <PlanLimits view={latest} showSubscription={false} />
           ) : (
             <div className="card p-5 text-xs text-slate-500">
-              No readings yet. Log in to Claude Code once (<code>claude</code>, then <code>/login</code>) on a machine with the agent,
+              No readings yet. Log in to Claude Code once (<code>claude auth login</code>) on a machine with the agent,
               or run <code>cc-telemetry setup-statusline</code>.
             </div>
           )}

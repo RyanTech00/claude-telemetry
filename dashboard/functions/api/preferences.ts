@@ -1,4 +1,5 @@
 import { validWebhookUrl } from "../_shared/alertFormat";
+import { withPlan } from "../_shared/plan";
 
 interface Env {
   SUPABASE_URL: string;
@@ -63,7 +64,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const rows = (await getRes.json()) as Array<Record<string, unknown>>;
 
   if (rows.length > 0) {
-    return new Response(JSON.stringify(sanitize(rows[0])), {
+    return new Response(JSON.stringify(await withPlan(context.env, sanitize(rows[0]))), {
       headers: { "Content-Type": "application/json" },
     });
   }
@@ -72,7 +73,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const defaults = {
     user_id: userId,
     plan_cost: null,
-    plan_name: "none",
+    plan_name: "auto",
     project_budgets: {},
     alert_thresholds: { daily: 20, weekly: 100 },
     week_start_day: "monday",
@@ -96,7 +97,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const created = await insertRes.json();
   const result = Array.isArray(created) ? created[0] : created;
 
-  return new Response(JSON.stringify(result), {
+  return new Response(JSON.stringify(insertRes.ok && result ? await withPlan(context.env, result) : result), {
     headers: { "Content-Type": "application/json" },
   });
 };
@@ -157,7 +158,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
   const updated = await res.json();
   const result = Array.isArray(updated) ? updated[0] : updated;
 
-  return new Response(JSON.stringify(result && typeof result === "object" ? sanitize(result) : result), {
+  return new Response(JSON.stringify(res.ok && result && typeof result === "object" ? await withPlan(context.env, sanitize(result)) : result), {
     status: res.status,
     headers: { "Content-Type": "application/json" },
   });

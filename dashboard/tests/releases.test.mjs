@@ -61,7 +61,7 @@ const RELEASE = { version: "0.5.0", name: "v0.5.0", url: "https://github.com/o/r
 const M = (name, agent_version, is_active = true) => ({ name, agent_version, is_active });
 let msg = rel.releaseMessage(RELEASE, "0.4.0", [M("desktop", "0.4.0"), M("laptop", null), M("old-pc", "0.3.9", false), M("<b>work</b>", "0.5.0")]);
 const buttons = msg.reply_markup.inline_keyboard.flat();
-check("message: title, versions and what's new", msg.text.startsWith("🚀 <b>Claude Telemetry 0.5.0 is out</b>") &&
+check("message: title, versions and what's new", msg.text.startsWith("<b>Claude Telemetry 0.5.0 is out</b>") &&
   msg.text.includes("dashboard 0.4.0") && msg.text.includes("<b>What's new</b>\n• Plan limits from Claude\n• Telegram alerts"));
 check("message: full notes in an expandable quote", /<blockquote expandable><b>Full release notes<\/b>\n[\s\S]*<\/blockquote>/.test(msg.text));
 check("message: update button for the outdated agents only", JSON.stringify(msg.canUpdate) === '["desktop"]' &&

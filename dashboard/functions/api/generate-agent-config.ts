@@ -2,10 +2,12 @@
  * POST /api/generate-agent-config { name, os } — registers a new machine and
  * returns what its agent needs to sync.
  *
- * The agent writes straight to Supabase, so this hands out the project's
- * service key: only signed-in users on ALLOWED_EMAILS get here (the middleware
+ * The agent sends its data here (POST /api/agent-db) with this machine's own
+ * key, which opens nothing else; the project's service key never leaves the
+ * dashboard. Only signed-in users on ALLOWED_EMAILS get here (the middleware
  * checks, and so does this route), and the reply is never cached.
  */
+import { newMachineKey } from "../_shared/machineKey";
 import { json, mayChange, signedInUser } from "../_shared/supabase";
 
 interface Env {
@@ -18,13 +20,6 @@ const OSES = new Set(["windows", "linux", "macos"]);
 // A label shown in the dashboard: printable, at most 64 characters.
 const NAME_RE = /^[^\u0000-\u001f\u007f<>]{1,64}$/;
 
-function generateApiKey(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-  return `ct_${hex}`;
-}
-
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   const user = await signedInUser(context.request, context.env);
   if (!user) return json({ error: "Authentication required" }, 401);
@@ -36,7 +31,7 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   const os = typeof body.os === "string" && OSES.has(body.os) ? body.os : null;
 
   const machine_id = crypto.randomUUID();
-  const api_key = generateApiKey();
+  const api_key = newMachineKey();
 
   const response = await fetch(`${context.env.SUPABASE_URL}/rest/v1/machines`, {
     method: "POST",
@@ -46,8 +41,12 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       Authorization: `Bearer ${context.env.SUPABASE_SERVICE_KEY}`,
       Prefer: "return=minimal",
     },
-    body: JSON.stringify({ id: machine_id, name, api_key, os, hostname: name }),
+    body: JSON.stringify({ id: machine_id, name, api_key, os, hostname: name, read_all: false }),
   });
+  if (response.status === 400) {
+    // No read_all column yet (migration 011).
+    return json({ error: "The database needs an update first (Settings → Data)." }, 409);
+  }
   if (!response.ok) {
     return json({ error: `Couldn't register the machine (database error ${response.status}).` }, 502);
   }
@@ -55,7 +54,6 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   return json({
     machine_id,
     api_key,
-    supabase_url: context.env.SUPABASE_URL,
-    service_key: context.env.SUPABASE_SERVICE_KEY,
+    dashboard_url: new URL(context.request.url).origin,
   });
 };

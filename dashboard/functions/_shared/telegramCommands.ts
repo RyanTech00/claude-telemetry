@@ -36,7 +36,7 @@ export function muteHours(arg: string): number | null {
   return h > 0 ? Math.min(h, MAX_MUTE_H) : null;
 }
 
-const LIMIT_COLUMNS = "id,timestamp,window_5h_percent,window_1w_percent,source,five_hour_resets_at,seven_day_resets_at,details";
+const LIMIT_COLUMNS = "id,machine_id,timestamp,window_5h_percent,window_1w_percent,source,five_hour_resets_at,seven_day_resets_at,details";
 
 /** The freshest plan limits reading across machines (the same pick as the Limits page). */
 export async function latestLimits(env: SbEnv): Promise<Record<string, unknown> | null> {
@@ -67,9 +67,9 @@ async function limitLines(env: SbEnv, tz: string, now: Date, detailed: boolean):
   const line = (name: string, pct: number | null, resets: Date | null) => {
     if (pct == null) return `${escapeHtml(name)}: <i>reset since the last reading</i>`;
     const p = Math.floor(pct);
-    const icon = p >= 100 ? "🔴" : p >= 90 ? "🟠" : "🟢";
+    const note = p >= 100 ? " · limit reached" : p >= 90 ? " · almost at the limit" : "";
     const when = resets ? ` · resets ${escapeHtml(whenLabel(resets, tz, now))}` : "";
-    return `${icon} ${escapeHtml(name)}: <b>${p}%</b>${detailed ? `\n<code>${bar(p)}</code>` : ""}${when}`;
+    return `${escapeHtml(name)}: <b>${p}%</b>${note}${detailed ? `\n<code>${bar(p)}</code>` : ""}${when}`;
   };
   const lines = [line("5-hour", view.fiveHour, view.fiveHourResetsAt), line("Weekly", view.weekly, view.weeklyResetsAt)];
   if (detailed) {
@@ -79,6 +79,7 @@ async function limitLines(env: SbEnv, tz: string, now: Date, detailed: boolean):
     }
   }
   lines.push(`<i>Read ${escapeHtml(agoLabel(view.updatedAt, now))}</i>`);
+  if (view.loginExpiredAt) lines.push("Warning: the Claude login has expired: run <code>claude auth login</code> on the computer with the agent.");
   return lines;
 }
 
@@ -111,15 +112,15 @@ async function machineLines(env: SbEnv, now: Date): Promise<string[]> {
     const t = m.last_sync_at ? Date.parse(m.last_sync_at) : NaN;
     const online = !Number.isNaN(t) && (now.getTime() - t) / 60000 < onlineThresholdMinutes(null);
     const seen = Number.isNaN(t) ? "never synced" : online ? "online" : `last sync ${agoLabel(new Date(t), now)}`;
-    return `${online ? "🟢" : "⚪"} ${escapeHtml(m.name)} · ${seen}${m.agent_version ? ` · ${escapeHtml(m.agent_version)}` : ""}`;
+    return `${escapeHtml(m.name)} · ${seen}${m.agent_version ? ` · ${escapeHtml(m.agent_version)}` : ""}`;
   });
 }
 
 function alertsLine(cfg: TelegramConfig, tz: string, now: Date): string {
-  if (!cfg.enabled) return "🔕 Alerts are off (turn them on in Settings).";
+  if (!cfg.enabled) return "Alerts are off (turn them on in Settings).";
   const until = cfg.muted_until ? Date.parse(cfg.muted_until) : NaN;
-  if (until > now.getTime()) return `🔕 Alerts muted until ${escapeHtml(whenLabel(new Date(until), tz, now))}. /unmute`;
-  return "🔔 Alerts are on.";
+  if (until > now.getTime()) return `Alerts muted until ${escapeHtml(whenLabel(new Date(until), tz, now))}. /unmute`;
+  return "Alerts are on.";
 }
 
 const openButton = (dashboardUrl: string | null, path: string, label: string) =>
@@ -150,7 +151,7 @@ export async function mute(ctx: CommandContext, hours: number): Promise<Reply> {
   const until = new Date(ctx.now.getTime() + hours * 3_600_000);
   if (!(await ctx.save({ ...ctx.cfg, muted_until: until.toISOString() }))) return { text: "Couldn't save that. Try again in a minute." };
   return {
-    text: `🔕 Alerts muted until <b>${escapeHtml(whenLabel(until, ctx.tz, ctx.now))}</b>.\nAlerts that still apply then will come after. /unmute to turn them back on now.`,
+    text: `Alerts muted until <b>${escapeHtml(whenLabel(until, ctx.tz, ctx.now))}</b>.\nAlerts that still apply then will come after. /unmute to turn them back on now.`,
   };
 }
 
@@ -167,7 +168,7 @@ export async function runCommand(ctx: CommandContext, cmd: string, args: string)
         machineLines(env, now),
       ]);
       const text = [
-        "📊 <b>Status</b>",
+        "<b>Status</b>",
         "",
         "<b>Plan limits</b>", ...limits,
         "",
@@ -180,9 +181,9 @@ export async function runCommand(ctx: CommandContext, cmd: string, args: string)
       return { text, ...openButton(dashboardUrl, "/", "Open dashboard") };
     }
     case "limits":
-      return { text: ["⏱️ <b>Plan limits</b>", "", ...(await limitLines(env, tz, now, true))].join("\n"), ...openButton(dashboardUrl, "/limits", "Open Limits") };
+      return { text: ["<b>Plan limits</b>", "", ...(await limitLines(env, tz, now, true))].join("\n"), ...openButton(dashboardUrl, "/limits", "Open Limits") };
     case "today":
-      return { text: ["💵 <b>Spend</b>", "", ...(await spendLines(env, tz, now, true))].join("\n"), ...openButton(dashboardUrl, "/projects", "Open Projects") };
+      return { text: ["<b>Spend</b>", "", ...(await spendLines(env, tz, now, true))].join("\n"), ...openButton(dashboardUrl, "/projects", "Open Projects") };
     case "mute": {
       if (/^off$/i.test(args)) return runCommand(ctx, "unmute", "");
       const hours = muteHours(args);
@@ -190,9 +191,9 @@ export async function runCommand(ctx: CommandContext, cmd: string, args: string)
       return mute(ctx, hours);
     }
     case "unmute": {
-      if (!cfg.muted_until) return { text: "🔔 Alerts are already on." };
+      if (!cfg.muted_until) return { text: "Alerts are already on." };
       if (!(await ctx.save({ ...cfg, muted_until: null }))) return { text: "Couldn't save that. Try again in a minute." };
-      return { text: "🔔 Alerts are back on." };
+      return { text: "Alerts are back on." };
     }
     default:
       return { text: `I don't know /${escapeHtml(cmd)}.\n\n${HELP}` };
