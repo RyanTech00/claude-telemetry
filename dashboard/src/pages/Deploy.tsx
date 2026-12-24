@@ -52,7 +52,7 @@ function getCommands(
       step: "1",
       label: "Install",
       code: "pip install cc-telemetry",
-      warning: "Requires Python 3.11+. Node.js and ccusage come with it, nothing else to install.",
+      warning: "Needs Python 3.8 or newer for pip only: the agent is one small program that runs without it.",
     },
     {
       step: "2",

@@ -177,9 +177,19 @@ patches = []; // the cron runs above saved the Telegram webhook
 sub = makeSub(66, { plan: "Pro" });
 prefs = { user_id: "u1", plan_name: "max5x", plan_cost: 100 };
 p = await callPrefs("GET");
-check("a plan chosen by hand stays, with the detected one next to it", p.plan_cost === 100 && p.plan_name === "max5x" && p.plan_detected === "Pro" && patches.length === 0);
+check("a plan picked by hand before gives way to the one Claude reports, with nothing to choose",
+  p.plan_name === "auto" && p.plan_cost === 20 && p.plan_detected === "Pro" && prefs.plan_name === "auto" && prefs.plan_cost === 20);
+for (const name of ["none", null]) {
+  prefs = { user_id: "u1", plan_name: name, plan_cost: null };
+  p = await callPrefs("GET");
+  check(`... and so does "${name}"`, p.plan_name === "auto" && p.plan_cost === 20);
+}
+p = await callPrefs("PUT", { plan_name: "custom", plan_cost: 17 });
+check("a custom price stays as typed", p.plan_name === "custom" && p.plan_cost === 17);
+p = await callPrefs("GET");
+check("... on later visits too", p.plan_name === "custom" && p.plan_cost === 17 && p.plan_detected === "Pro");
 p = await callPrefs("PUT", { plan_name: "auto", plan_cost: null });
-check("Automatic: the detected plan's price", p.plan_name === "auto" && p.plan_cost === 20 && prefs.plan_cost === 20);
+check("back to automatic: the detected plan's price", p.plan_name === "auto" && p.plan_cost === 20 && prefs.plan_cost === 20);
 patches = [];
 await callPrefs("GET");
 check("... saved only when it changes", patches.length === 0);
@@ -193,6 +203,12 @@ legacyDb = false;
 sub = makeSub(66, { plan: "Team" });
 p = await callPrefs("GET");
 check("a plan without a fixed price: no price instead of a wrong one", p.plan_cost === null && p.plan_detected === "Team");
+prefs = { user_id: "u1", plan_name: "max5x", plan_cost: 100 };
+p = await callPrefs("GET");
+check("... but one picked by hand stays then", p.plan_name === "max5x" && p.plan_cost === 100);
+sub = null;
+p = await callPrefs("GET");
+check("... and when Claude's plan isn't known", p.plan_name === "max5x" && p.plan_cost === 100 && p.plan_detected === null);
 prefs = null; sub = makeSub(66, { plan: "Max 5x" });
 p = await callPrefs("GET");
 check("new users start on Automatic", p.plan_name === "auto" && p.plan_cost === 100);

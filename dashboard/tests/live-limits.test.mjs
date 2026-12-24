@@ -94,5 +94,23 @@ check("... and an open page notices, although the reading is the same",
   hook.rowKey(row({ details: { login_error: { at: "2026-12-16T09:41:51+00:00" } } })) !== hook.rowKey(row()));
 check("... and nothing otherwise", rl.rateLimitView({ ...refused, details: {} }).loginExpiredAt === null && rl.rateLimitView(undefined).loginExpiredAt === null);
 
+// --- the running 5-hour block
+await build({ ...opts, entryPoints: [`${repo}/dashboard/src/lib/blocks.ts`], outfile: `${outDir}/blocks.mjs` });
+const { activeBlockView } = await import(pathToFileURL(`${outDir}/blocks.mjs`).href);
+const near = (a, b) => Math.abs(a - b) < 0.01;
+// First message at 20:50: the agent's block starts at 20:00, Claude's window at 20:50.
+const running = { block_start: "2026-12-23T20:00:00Z", duration_minutes: 230, cost_usd: 18, total_tokens: 180_000 };
+const at = T("2026-12-23T23:50:00Z");
+let v = activeBlockView(running, new Date("2026-12-24T01:50:00Z"), at);
+check("active block: the times are Claude's when its reset is known",
+  v.fromClaude && v.start.toISOString() === "2026-12-23T20:50:00.000Z" && v.remainingMinutes === 120 && near(v.elapsedPct, 60));
+check("... and so is the pace", near(v.tokensPerMinute, 1000) && near(v.projectedCost, 30) && near(v.projectedTokens, 300_000));
+v = activeBlockView(running, null, at);
+check("... without it: 5 hours from the block's start", !v.fromClaude && v.remainingMinutes === 70 && near(v.projectedCost, 18 * 300 / 230));
+v = activeBlockView(running, new Date("2026-12-24T04:00:00Z"), at);
+check("... a reset from another window isn't used", !v.fromClaude && v.remainingMinutes === 70);
+v = activeBlockView({ ...running, duration_minutes: 0 }, null, T("2026-12-24T03:00:00Z"));
+check("... an ended or empty block gives sane numbers", v.remainingMinutes === 0 && v.elapsedPct === 100 && Number.isFinite(v.projectedCost));
+
 console.log(results.join("\n"));
 console.log(`\n${results.length} checks passed`);

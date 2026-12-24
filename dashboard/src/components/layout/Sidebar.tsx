@@ -59,7 +59,7 @@ function VersionLine() {
   if (!s || !latest) return <p className="text-[10px] text-slate-500">v{APP_VERSION}</p>;
   return (
     <a
-      href="#settings"
+      href="#settings/machines"
       title={s.outdated ? "Something is out of date. Open Settings → Versions." : "Dashboard, database and agents are up to date."}
       className="flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-300"
     >

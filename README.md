@@ -33,7 +33,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - Auto-sync daemon (Elastic/Wazuh style agent)
 - Dark-mode dashboard with interactive charts (Recharts)
 - **5-hour block tracking** with active block card, burn rate, and multi-PC timeline
-- **Plan vs API cost comparison** (your plan is detected from Claude, or pick Pro/Max 5x/Max 20x/Custom)
+- **Plan vs API cost comparison** (your plan is detected from Claude; or enter your own price)
 - **Plan limits from Claude** (5-hour session, weekly, per model), kept up to date every few minutes and refreshed in place on open pages
 - **Usage pace calculator** with trend detection
 - **Project budget tracker** with alerts at 90%/100%
