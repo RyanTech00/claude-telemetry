@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { generateAgentConfig, type AgentConfig } from "../lib/api";
+import { IconAlert, IconKey } from "../components/icons";
 
 type OS = "windows" | "linux" | "macos";
 
@@ -153,7 +154,7 @@ function OneTimeKeyModal({
       <div className="absolute inset-0 bg-black/70" />
       <div className="relative z-10 w-full max-w-lg rounded-xl border border-amber-500/20 bg-slate-900 p-6 shadow-2xl">
         <div className="flex items-center gap-2 mb-3">
-          <span className="text-lg">{"\uD83D\uDD10"}</span>
+          <IconKey size={18} className="text-amber-400" />
           <h3 className="text-sm font-semibold text-amber-400">
             Service Key — One-Time View
           </h3>
@@ -178,7 +179,7 @@ function OneTimeKeyModal({
 
         <div className="mt-4 rounded-lg border border-rose-500/20 bg-rose-500/5 p-3">
           <p className="text-[11px] text-rose-400">
-            {"\u26A0\uFE0F"} After closing this dialog, the key cannot be retrieved.
+            After closing this dialog, the key cannot be retrieved.
             If you lose it, go to Supabase Dashboard {"\u2192"} Settings {"\u2192"} API {"\u2192"} service_role.
           </p>
         </div>
@@ -344,8 +345,9 @@ export function Deploy() {
               </pre>
               {cmd.note && <p className="mt-2 text-xs text-slate-400">{cmd.note}</p>}
               {cmd.warning && (
-                <p className="mt-2 text-xs text-amber-400">
-                  {"\u26A0\uFE0F"} {cmd.warning}
+                <p className="mt-2 flex items-start gap-2 text-xs text-amber-400">
+                  <IconAlert size={14} className="mt-px shrink-0" />
+                  <span>{cmd.warning}</span>
                 </p>
               )}
             </div>

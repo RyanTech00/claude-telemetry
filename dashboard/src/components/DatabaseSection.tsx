@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { IconCheck } from "./icons";
 import { applyDbMigrations, fetchDbStatus, type DbStatus, type DbUpdateResult } from "../lib/api";
 
 const TOKENS_URL = "https://supabase.com/dashboard/account/tokens";
@@ -136,8 +137,8 @@ export function DatabaseSection() {
       {result && (
         <div className="mt-3 space-y-1 text-xs">
           {[...result.applied, ...result.skipped].map((m) => (
-            <p key={m.version} className="text-emerald-400">
-              ✓ {pad(m.version)} {m.title}
+            <p key={m.version} className="flex items-center gap-1.5 text-emerald-400">
+              <IconCheck size={13} className="shrink-0" /> {pad(m.version)} {m.title}
             </p>
           ))}
           {result.failed ? (
