@@ -18,19 +18,56 @@ function suggestMachineName(os: OS): string {
   return `${prefix}-pc-${day}${month}`;
 }
 
+type Method = "script" | "cargo" | "pip";
+
+const RELEASE = "https://github.com/RyanTech00/claude-telemetry/releases/latest/download";
+
+const METHODS: Array<{ id: Method; label: string }> = [
+  { id: "script", label: "Install script" },
+  { id: "cargo", label: "Cargo" },
+  { id: "pip", label: "pip" },
+];
+
+/** The same native program three ways; the setup that follows is the same. */
+function installStep(method: Method, os: OS): { code: string; note: string } {
+  switch (method) {
+    case "cargo":
+      return {
+        code: "cargo install cc-telemetry",
+        note: "Needs Rust and builds the agent, which takes a few minutes. With cargo-binstall, use cargo binstall cc-telemetry to download it ready-made.",
+      };
+    case "pip":
+      return {
+        code: "pip install cc-telemetry",
+        note: "Needs Python 3.8 or newer for pip only: the agent runs without it.",
+      };
+    default:
+      return os === "windows"
+        ? { code: `irm ${RELEASE}/install.ps1 | iex`, note: "Run it in PowerShell. Nothing else to install, no administrator rights." }
+        : {
+            code: `curl -fsSL ${RELEASE}/install.sh | sh`,
+            note: "Nothing else to install, no root. Open a new terminal before the next step.",
+          };
+  }
+}
+
 interface CommandStep {
   step: string;
   label: string;
   code: string;
   warning?: string;
+  /** Plain advice, not something to watch out for. */
+  note?: string;
 }
 
 function getCommands(
   os: OS,
+  method: Method,
   config: AgentConfig,
   machineName: string,
 ): CommandStep[] {
   const isWin = os === "windows";
+  const install = installStep(method, os);
 
   // The key goes in an environment variable, not on the command line, where
   // other programs on the machine could see it.
@@ -51,8 +88,8 @@ function getCommands(
     {
       step: "1",
       label: "Install",
-      code: "pip install cc-telemetry",
-      warning: "Needs Python 3.8 or newer for pip only: the agent is one small program that runs without it.",
+      code: install.code,
+      note: install.note,
     },
     {
       step: "2",
@@ -161,6 +198,7 @@ function OneTimeKeyModal({
 
 export function Deploy() {
   const [os, setOs] = useState<OS>(detectOS);
+  const [method, setMethod] = useState<Method>("script");
   const [machineName, setMachineName] = useState("");
   const [config, setConfig] = useState<AgentConfig | null>(null);
   const [loading, setLoading] = useState(false);
@@ -170,7 +208,7 @@ export function Deploy() {
 
   // Auto-suggest machine name when OS changes or on mount
   useEffect(() => {
-    if (!machineName || machineName === suggestMachineName(os === "windows" ? "linux" : os === "linux" ? "macos" : "windows")) {
+    if (!machineName || (["windows", "linux", "macos"] as const).some((o) => machineName === suggestMachineName(o))) {
       setMachineName(suggestMachineName(os));
     }
   }, [os]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -203,7 +241,7 @@ export function Deploy() {
     setOneTimeKey(null);
   };
 
-  const commands = config ? getCommands(os, config, machineName) : [];
+  const commands = config ? getCommands(os, method, config, machineName) : [];
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -284,9 +322,27 @@ export function Deploy() {
                 </h3>
                 <CopyButton text={cmd.code} />
               </div>
+              {cmd.step === "1" && (
+                <div role="radiogroup" aria-label="How to install" className="mb-2 flex gap-1">
+                  {METHODS.map((m) => (
+                    <button
+                      key={m.id}
+                      role="radio"
+                      aria-checked={method === m.id}
+                      onClick={() => setMethod(m.id)}
+                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                        method === m.id ? "bg-sky-500/20 text-sky-400" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-300">
                 {cmd.code}
               </pre>
+              {cmd.note && <p className="mt-2 text-xs text-slate-400">{cmd.note}</p>}
               {cmd.warning && (
                 <p className="mt-2 text-xs text-amber-400">
                   {"\u26A0\uFE0F"} {cmd.warning}

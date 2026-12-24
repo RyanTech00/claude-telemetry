@@ -228,8 +228,8 @@ export function releaseMessage(
     "<b>How to update</b>",
     canUpdate.length
       ? `• Agents (${canUpdate.map(escapeHtml).join(", ")}): press <b>Update agents now</b>. Each PC needs to be on.`
-      : "• Agents: <code>pip install --upgrade cc-telemetry</code> on each PC.",
-    "• Dashboard: redeploy it, then open <b>Settings → Database</b> if it asks for an update.",
+      : "• Agents: <code>cc-telemetry update</code> on each PC (or <code>pip install --upgrade cc-telemetry</code> if that is older than 0.4.0).",
+    "• Dashboard: redeploy it, then open <b>Settings → Data</b> if it asks for an update.",
   ];
 
   // The full notes go in an expandable quote, cut to fit Telegram's limit.

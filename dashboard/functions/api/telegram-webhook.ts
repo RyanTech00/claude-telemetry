@@ -126,7 +126,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       });
     }
   } catch {
-    text = "Couldn't ask the agents to update: the database needs an update first (Settings → Database).";
+    text = "Couldn't ask the agents to update: the database needs an update first (Settings → Data).";
   }
   await answer(text.length > 190 ? `${text.slice(0, 187)}…` : text);
   await tg(token, "sendMessage", {

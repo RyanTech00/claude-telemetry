@@ -45,7 +45,7 @@ function updateLine(m: VersionsInfo["machines"][number]): string | null {
   return null;
 }
 
-/** Settings → Versions: what runs where, and what's out of date. */
+/** Settings → Machines & versions: what runs where, and what's out of date. */
 export function VersionsSection() {
   const info = useVersions();
   const [telegramConnected, setTelegramConnected] = useState(false);

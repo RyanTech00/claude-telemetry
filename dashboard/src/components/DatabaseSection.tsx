@@ -4,7 +4,7 @@ import { applyDbMigrations, fetchDbStatus, type DbStatus, type DbUpdateResult } 
 const TOKENS_URL = "https://supabase.com/dashboard/account/tokens";
 const pad = (v: number) => String(v).padStart(3, "0");
 
-/** Settings → Database: see which schema updates this database needs, and apply them. */
+/** Settings → Data: see which schema updates this database needs, and apply them. */
 export function DatabaseSection() {
   const [status, setStatus] = useState<DbStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

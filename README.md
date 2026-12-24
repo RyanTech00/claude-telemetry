@@ -75,7 +75,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
    9. [`supabase/migrations/009_versions_and_updates.sql`](supabase/migrations/009_versions_and_updates.sql)
    10. [`supabase/migrations/010_app_settings.sql`](supabase/migrations/010_app_settings.sql)
 
-   Or skip this step: once the dashboard is up and you've signed in, *Settings → Database* applies them for you with a Supabase access token (it also does this on every future upgrade).
+   Or skip this step: once the dashboard is up and you've signed in, *Settings → Data* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
    - **Site URL:** `https://your-app.pages.dev`
    - **Redirect URLs:** add same URL
@@ -283,7 +283,7 @@ Latest: **v0.5.0** — the native agent. The agent is now one small Rust binary 
 
 v0.4.1 — bug fixes: the MCP server starts again (v0.4.0 had a SyntaxError in `mcp_server.py`), session project names with ccusage 20, daily usage no longer lost in timezones behind UTC, projects that map to one name are added up instead of keeping the biggest, the daemon survives a half-written config, `cc-telemetry sync` exits 1 when an upload fails, `doctor` checks that the MCP server starts, and the MCP rate limits show every machine. Upgrade with `pip install -U cc-telemetry`.
 
-v0.4.0 — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Database* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
+v0.4.0 — refreshed dashboard with a light theme, every model family and version (Fable included), Telegram alerts, data retention policy, reasoning effort tracking (thanks to simoosh), version status and agent updates from the dashboard or Telegram, shell-independent hooks, project search and top 10, and a bug-fix sweep (current week missing from weekly usage, Online/Offline status, local timestamps). Upgrading: redeploy the dashboard, update the database from *Settings → Data* (or run migrations `006`–`009` by hand), then run `cc-telemetry setup-hooks` and `cc-telemetry setup-statusline` once on each machine.
 
 ## License
 

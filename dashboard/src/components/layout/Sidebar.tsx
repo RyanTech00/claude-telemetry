@@ -60,7 +60,7 @@ function VersionLine() {
   return (
     <a
       href="#settings/machines"
-      title={s.outdated ? "Something is out of date. Open Settings → Versions." : "Dashboard, database and agents are up to date."}
+      title={s.outdated ? "Something is out of date. Open Settings → Machines & versions." : "Dashboard, database and agents are up to date."}
       className="flex items-center gap-1 text-[10px] text-slate-500 hover:text-slate-300"
     >
       <span className={`h-1.5 w-1.5 rounded-full ${s.outdated ? "bg-amber-400" : "bg-emerald-400"}`} />

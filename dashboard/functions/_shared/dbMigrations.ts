@@ -4,7 +4,7 @@
  * The dashboard reaches Supabase through PostgREST with the service key, which
  * can read and write rows but cannot change the schema. Changing the schema
  * needs the Supabase Management API and a personal access token, which the user
- * pastes once in Settings → Database:
+ * pastes once in Settings → Data:
  *
  *   - the token is used for this one request and then dropped: never stored,
  *     logged or sent back, and only ever sent to api.supabase.com;
