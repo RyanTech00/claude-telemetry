@@ -5,6 +5,7 @@ import { effortColor, effortRank } from "../lib/effort";
 import { formatTokens } from "../lib/dateUtils";
 import { ago } from "../lib/rateLimits";
 import { AXIS_TICK, ChartTooltip } from "./charts/chartTheme";
+import { compareVersions, useVersions } from "../hooks/useVersions";
 import { IconSend, IconSparkle } from "./icons";
 
 const EXAMPLES = [
@@ -12,6 +13,8 @@ const EXAMPLES = [
   "Which machine works at the highest effort?",
   "How does this week compare with last week?",
 ];
+/** The first agent that answers questions. */
+const FIRST_AGENT = "0.6.0";
 const POLL_MS = 2000;
 /** Tells the computer the chat is still open, so it keeps looking for questions often. */
 const KEEP_OPEN_MS = 2 * 60_000;
@@ -70,10 +73,22 @@ function ChooseMachine({ status, onChosen }: { status: ChatStatus; onChosen: () 
   const [id, setId] = useState(ready[0]?.id ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const versions = useVersions();
   if (!ready.length) {
+    const have = [...new Set((versions?.machines ?? []).filter((m) => m.is_active !== false && m.agent_version).map((m) => m.agent_version))].join(", ");
+    // The dashboard can be ahead of the last release: then there is nothing to update to yet.
+    const notOut = versions?.latest && compareVersions(versions.latest.version, FIRST_AGENT) < 0;
+    if (notOut) {
+      return (
+        <p className="text-xs leading-relaxed text-slate-400">
+          The chat needs agent {FIRST_AGENT}, which isn't released yet. The latest one is {versions.latest!.version}
+          {have ? `, and your computers have ${have}` : ""}: there is nothing to update for now. This dashboard is already on {versions.dashboard}.
+        </p>
+      );
+    }
     return (
       <p className="text-xs leading-relaxed text-slate-400">
-        The answers come from Claude Code on one of your computers, and none has an agent new enough yet. Update one to 0.6.0 or newer in{" "}
+        The answers come from Claude Code on one of your computers, and none has an agent new enough yet{have ? ` (you have ${have})` : ""}. Update one to {FIRST_AGENT} or newer in{" "}
         <a href="#settings/machines" className="text-sky-400 hover:text-sky-300">Settings → Machines & versions</a>.
       </p>
     );

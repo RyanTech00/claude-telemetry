@@ -14,7 +14,7 @@
  */
 
 import type { RateLimitView } from "../../src/lib/rateLimits";
-import { nextRenewal, subscriptionProblem, untilLabel, type Subscription } from "../../src/lib/subscription";
+import { planRenewal, subscriptionProblem, untilLabel, type Subscription } from "../../src/lib/subscription";
 import { agoLabel, dateTimeLabel, dayIn, money, whenLabel, type Alert } from "./alertFormat";
 
 /**
@@ -165,7 +165,7 @@ export function budgetAlerts(spend: MonthSpend[], budgets: Record<string, number
 }
 
 /** Renewal reminders (3 days and 1 day before) and plan problems. */
-export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date()): Alert[] {
+export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date(), day: unknown = null): Alert[] {
   const plan = sub.plan ?? "Claude";
   const problem = subscriptionProblem(sub);
   if (problem) {
@@ -185,8 +185,10 @@ export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date
     }];
   }
 
-  if (sub.status !== "active" || !sub.startedAt) return [];
-  const renewal = nextRenewal(sub.startedAt, now);
+  const next = planRenewal(sub, day, now);
+  if (!next) return [];
+  const renewal = next.at;
+  const guess = next.estimated ? " (estimated)" : "";
   const hours = (renewal.getTime() - now.getTime()) / 3_600_000;
   if (hours > 72) return [];
   const which = hours <= 24 ? "1d" : "3d";
@@ -196,17 +198,17 @@ export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date
     level: "info",
     title: `Your ${plan} plan renews ${untilLabel(renewal, now)}`,
     text:
-      `Your **${plan}** plan renews **${on}** (estimated). ` +
+      `Your **${plan}** plan renews **${on}**${guess}. ` +
       "If you don't want it to, cancel on claude.ai before then; the plan then ends that day.",
     fields: [
       { name: "Plan", value: plan },
-      { name: "Renews", value: `${on} (estimated)` },
+      { name: "Renews", value: `${on}${guess}` },
     ],
     link: { path: "https://claude.ai/settings/billing", label: "Manage on claude.ai" },
     mutable: true,
     // The day-before reminder replaces the 3-day one.
     thread: `subscription_renews_${renewal.toISOString().slice(0, 10)}`,
-    resolve: { at: renewal, text: `The renewal date has passed (${on}, estimated).` },
+    resolve: { at: renewal, text: `The renewal date has passed (${on}${next.estimated ? ", estimated" : ""}).` },
   }];
 }
 

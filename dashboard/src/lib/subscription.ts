@@ -5,7 +5,8 @@
 // Claude says when the subscription started but not when the next payment is,
 // nor whether it was set to stop at the end of the period. Monthly billing
 // renews on the day of the month it started (the last day in shorter months),
-// so the renewal here is an estimate.
+// so the renewal here is an estimate: after a plan change or a pause the payment
+// day can be another one. The user can give the real day (renewal_day).
 
 export interface Subscription {
   plan: string | null; // "Max 5x", "Pro"...
@@ -62,6 +63,20 @@ export function nextRenewal(startedAt: Date, now: Date = new Date()): Date {
   }
   // Unreachable: some month within the next three always has a later date.
   return new Date(base + 31 * 86_400_000);
+}
+
+/** A day of the month the user gave, or null. */
+export function renewalDay(v: unknown): number | null {
+  return typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= 31 ? v : null;
+}
+
+/** When the plan renews next: on the day the user gave, else estimated from the day it started. */
+export function planRenewal(s: Subscription, day: unknown, now: Date = new Date()): { at: Date; estimated: boolean } | null {
+  if (s.status !== "active") return null;
+  const d = renewalDay(day);
+  // Noon UTC, so it is the same date almost everywhere.
+  if (d) return { at: nextRenewal(new Date(Date.UTC(2000, 0, d, 12)), now), estimated: false };
+  return s.startedAt ? { at: nextRenewal(s.startedAt, now), estimated: true } : null;
 }
 
 /** What needs the user's attention, or null when all is well (or unknown). */

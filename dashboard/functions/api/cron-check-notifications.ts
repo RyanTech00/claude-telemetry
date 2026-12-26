@@ -61,6 +61,7 @@ export interface NotifPrefs {
   types: { project_budget: boolean; rate_limit: boolean; subscription?: boolean; release?: boolean };
   /** The browser's IANA zone, saved by Settings: dates in alerts are in it. */
   time_zone?: string | null;
+  renewal_day?: number | null;
   /** Set when the webhook refused for good (deleted); cleared on Save. */
   webhook_error?: { at: string; message: string } | null;
 }
@@ -180,7 +181,7 @@ async function checkAlerts(env: Env, user: UserRow, shared: Shared, now = new Da
   if (types.subscription !== false && shared.limits?.source === "claude") {
     const sub = parseSubscription(shared.limits.details);
     if (sub?.checkedAt && now.getTime() - sub.checkedAt.getTime() <= SUBSCRIPTION_MAX_AGE_MS) {
-      alerts.push(...subscriptionAlerts(sub, tz, now));
+      alerts.push(...subscriptionAlerts(sub, tz, now, user.notifications?.renewal_day));
     }
   }
 

@@ -31,6 +31,13 @@ check("started on the 31st: last day of February", lib.nextRenewal(D("2026-01-31
 check("... and back to the 31st in March", lib.nextRenewal(D("2026-01-31T08:00:00Z"), D("2027-03-01T00:00:00Z")).toISOString() === "2027-03-31T08:00:00.000Z");
 check("just subscribed: one month later", lib.nextRenewal(D("2026-12-04T10:00:00Z"), D("2026-12-04T10:00:00Z")).toISOString() === "2027-01-04T10:00:00.000Z");
 check("year change", lib.nextRenewal(D("2026-08-20T00:00:00Z"), D("2026-12-25T00:00:00Z")).toISOString() === "2027-01-20T00:00:00.000Z");
+const act = { status: "active", startedAt: D("2026-07-29T09:38:15Z") };
+const at = (day, now, s = act) => { const r = lib.planRenewal(s, day, D(now)); return r && `${r.at.toISOString().slice(0, 10)} ${r.estimated}`; };
+check("no day given: estimated from the start", at(undefined, "2026-12-26T22:00:00Z") === "2026-12-29 true");
+check("the day the user gave wins, and isn't an estimate", at(20, "2026-12-26T22:00:00Z") === "2027-01-20 false");
+check("... also without a start date, and on short months", at(20, "2026-12-26T22:00:00Z", { status: "active", startedAt: null }) === "2027-01-20 false" && at(31, "2027-02-10T00:00:00Z") === "2027-02-28 false");
+check("... a day that makes no sense is ignored", [0, 32, 1.5, "20", null].every((d) => at(d, "2026-12-26T22:00:00Z") === "2026-12-29 true"));
+check("... no renewal when the plan isn't active", at(20, "2026-12-26T22:00:00Z", { ...act, status: "canceled" }) === null);
 check("labels", lib.untilLabel(D("2026-12-07T12:00:00Z"), D("2026-12-04T12:00:00Z")) === "in 3 days" &&
   lib.untilLabel(D("2026-12-05T12:00:00Z"), D("2026-12-04T12:00:00Z")) === "tomorrow" &&
   lib.untilLabel(D("2026-12-04T17:00:00Z"), D("2026-12-04T12:00:00Z")) === "in 5 hours");
@@ -123,6 +130,16 @@ check("... also only once", telegrams.length === 2);
 sub = makeSub(24 * 5); reset();
 await run();
 check("5 days away: nothing yet", telegrams.length === 0);
+
+// The user's own day replaces the estimate in the reminders too.
+const dayIn = (h) => new Date(now + h * HOUR).getUTCDate();
+sub = makeSub(66); reset(); prefs.notifications.renewal_day = dayIn(24 * 12);
+await run();
+check("the user's day is far: no reminder on the estimated one", telegrams.length === 0);
+sub = makeSub(24 * 12); reset(); prefs.notifications.renewal_day = dayIn(48);
+await run();
+check("the user's day is near: reminder, not called an estimate", telegrams.length === 1 && telegrams[0].includes("plan renews") && !telegrams[0].includes("estimated"));
+delete prefs.notifications.renewal_day;
 
 sub = makeSub(66, { billing_issue: true }); reset();
 await run();

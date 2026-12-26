@@ -416,6 +416,8 @@ export interface NotificationPrefs {
   };
   /** The browser's time zone: dates in alerts use it */
   time_zone?: string | null;
+  /** Day of the month the Claude plan renews, as claude.ai shows it; without it, estimated */
+  renewal_day?: number | null;
   /** Set by the server when the webhook refused for good; cleared on Save */
   webhook_error?: { at: string; message: string } | null;
 }
