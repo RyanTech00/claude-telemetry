@@ -3,6 +3,7 @@ import { fetchBlocks, type BlockRow } from "../lib/api";
 import { resetLabel } from "../lib/rateLimits";
 import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { useMachineFilter } from "../hooks/useMachineFilter";
+import { LimitBar, useWeeklyAdvice, WeeklyWarning } from "../components/WeeklyLimit";
 import { ModelBadge } from "../components/ModelBadge";
 import { activeBlockView } from "../lib/blocks";
 import { formatTokens, daysAgo, today } from "../lib/dateUtils";
@@ -41,6 +42,9 @@ export function Blocks() {
     return r && r.getTime() > Date.now() ? r : null;
   }, [limitsView]);
   const sessionPct = sessionResetsAt ? (limitsView?.fiveHour ?? null) : null;
+  const weeklyResetsAt = limitsView?.fromClaude ? limitsView.weeklyResetsAt : null;
+  const weeklyPct = limitsView?.weekly ?? null;
+  const advice = useWeeklyAdvice(limitsView);
   const dateRange = useMemo(() => rangeToDate(range), [range]);
 
   const machineNameMap = useMemo(() => {
@@ -97,27 +101,18 @@ export function Blocks() {
         </div>
       )}
 
-      {/* How much of the limit is used: one for the whole account */}
-      {sessionResetsAt && sessionPct != null && (
-        <div className="card p-5">
-          <div className="flex items-baseline justify-between gap-3">
-            <h3 className="text-sm font-medium text-white">5-hour limit</h3>
-            <p className="text-xs text-slate-400">
-              Resets {resetLabel(sessionResetsAt)}
-              <span className="ml-3 font-mono text-lg font-semibold tabular-nums text-white">{Math.round(sessionPct)}% used</span>
-            </p>
-          </div>
-          <div className="mt-2 h-3 overflow-hidden rounded-full bg-white/[0.06]">
-            <div
-              className={`h-3 rounded-full ${sessionPct >= 90 ? "bg-rose-500" : sessionPct >= 75 ? "bg-amber-500" : "bg-sky-500"}`}
-              style={{ width: `${Math.min(100, sessionPct)}%` }}
-            />
-          </div>
-          <p className="mt-2 text-[11px] text-slate-500">
-            The same number as in the Claude app. It's one limit for your account, shared by all your computers and the app.
-          </p>
+      {/* How much of the limits is used: one of each for the whole account */}
+      {(sessionPct != null || weeklyPct != null) && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {sessionResetsAt && sessionPct != null && (
+            <LimitBar title="5-hour limit" percent={sessionPct} resetsAt={sessionResetsAt} note="As in the Claude app. All your computers and the app share it." />
+          )}
+          {weeklyResetsAt && weeklyPct != null && (
+            <LimitBar title="Weekly limit" percent={weeklyPct} resetsAt={weeklyResetsAt} note={advice?.level === "ok" ? advice.text : "All your computers and the app share it."} />
+          )}
         </div>
       )}
+      <WeeklyWarning advice={advice} />
 
       {/* What each computer did in the current window */}
       {activeBlocks.length > 0 && (

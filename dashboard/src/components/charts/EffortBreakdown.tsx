@@ -1,25 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchEffortBreakdown, type EffortBreakdownRow } from "../../lib/api";
 import { useMachineFilter } from "../../hooks/useMachineFilter";
+import { effortColor, effortRank } from "../../lib/effort";
 import { modelLabel } from "../../lib/models";
-
-const EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max", "unknown"];
-const EFFORT_COLORS: Record<string, string> = {
-  low: "#34d399",
-  medium: "#38bdf8",
-  high: "#fbbf24",
-  xhigh: "#fb923c",
-  max: "#f43f5e",
-  unknown: "#64748b",
-};
 
 type Metric = "total" | "output";
 
-const effortRank = (e: string) => {
-  const i = EFFORT_ORDER.indexOf(e);
-  return i === -1 ? EFFORT_ORDER.length : i;
-};
-const effortColor = (e: string) => EFFORT_COLORS[e] ?? "#a78bfa";
 const shortModel = (m: string) => modelLabel(m);
 
 function fmtTokens(n: number): string {

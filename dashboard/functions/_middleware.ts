@@ -26,6 +26,7 @@ const PUBLIC_PATHS = new Set([
   // Agents asking for the alert checks: checked against the machine's own key.
   "/api/agent-check",
   "/api/agent-db", // agents sending their data: the same key
+  "/api/agent-chat", // the computer that answers the Insights chat: the same key
   // Telegram button presses and commands: checked against the secret Telegram sends with each call.
   "/api/telegram-webhook",
 ]);

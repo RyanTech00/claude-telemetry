@@ -42,6 +42,7 @@ export const MARKERS: Array<[number, string]> = [
   [9, "agent_updates?select=id&limit=0"],
   [10, "app_settings?select=key&limit=0"],
   [11, "machines?select=own_key_at,read_all&limit=0"],
+  [12, "chat_questions?select=id&limit=0"],
 ];
 
 // Any constant: serializes updaters on the same database.

@@ -58,6 +58,16 @@ async function postJson<T>(path: string, body: Record<string, unknown>): Promise
   return res.json();
 }
 
+/** "API error 409: {"error":"..."}" → the message in it. */
+export function errorText(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  try {
+    return (JSON.parse(text.slice(text.indexOf("{"))) as { error?: string }).error || text;
+  } catch {
+    return text;
+  }
+}
+
 // --- RPC endpoints ---
 
 export async function fetchUsageSummary(
@@ -629,3 +639,31 @@ export function requestAgentUpdate(): Promise<{ message: string; requested: stri
 export function sendReleasePreview(): Promise<{ ok: boolean }> {
   return postJson("versions", { action: "telegram_preview" });
 }
+
+// --- The Insights chat (functions/api/chat.ts) ---
+
+export interface ChatDataset {
+  id: string;
+  title: string;
+  unit: "usd" | "tokens" | "percent";
+  kind: "bars" | "stacked" | "line";
+  rows: Array<{ label: string; value: number; parts?: Record<string, number> }>;
+}
+
+export interface ChatStatus {
+  /** The computer that answers, and when it last looked for questions */
+  machine: { id: string; name: string; seen_at: string | null } | null;
+  machines: Array<{ id: string; name: string; can_answer: boolean }>;
+}
+
+export interface ChatAnswer {
+  status: "pending" | "running" | "done" | "failed";
+  answer: string | null;
+  evidence: ChatDataset[];
+}
+
+export const openChat = () => postJson<ChatStatus>("chat", { action: "open" });
+export const chooseChatMachine = (id: string | null) => postJson<{ ok: true }>("chat", { action: "machine", id });
+export const askChat = (question: string, history: Array<{ question: string; answer: string }>) =>
+  postJson<{ id: string }>("chat", { action: "ask", question, history, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+export const fetchChatAnswer = (id: string) => fetchJson<ChatAnswer>("chat", { id });

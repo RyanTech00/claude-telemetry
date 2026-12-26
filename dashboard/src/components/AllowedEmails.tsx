@@ -1,18 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
-import { changeAllowedEmail, fetchAllowedEmails, type AllowedEmails as Data } from "../lib/api";
+import { changeAllowedEmail, errorText, fetchAllowedEmails, type AllowedEmails as Data } from "../lib/api";
 
 type Pending = { action: "add" | "remove"; email: string };
-
-/** "API error 409: {"error":"..."}" → the message in it. */
-function reason(e: unknown): string {
-  const text = e instanceof Error ? e.message : String(e);
-  try {
-    return (JSON.parse(text.slice(text.indexOf("{"))) as { error?: string }).error || text;
-  } catch {
-    return text;
-  }
-}
 
 function ConfirmEmail({ pending, busy, error, onConfirm, onCancel }: {
   pending: Pending; busy: boolean; error: string | null; onConfirm: () => void; onCancel: () => void;
@@ -68,7 +58,7 @@ export function AllowedEmails() {
   const [note, setNote] = useState<string | null>(null);
 
   const load = useCallback(
-    () => fetchAllowedEmails().then((d) => { setData(d); setLoadError(d.error); }, (e) => setLoadError(reason(e))),
+    () => fetchAllowedEmails().then((d) => { setData(d); setLoadError(d.error); }, (e) => setLoadError(errorText(e))),
     [],
   );
   useEffect(() => { load(); }, [load]);
@@ -99,7 +89,7 @@ export function AllowedEmails() {
       setPending(null);
       await load();
     } catch (e) {
-      setError(reason(e));
+      setError(errorText(e));
     } finally {
       setBusy(false);
     }

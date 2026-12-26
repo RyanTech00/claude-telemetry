@@ -453,6 +453,7 @@ pub fn run_daemon(interval_minutes: u64, verbose: bool) -> i32 {
         cleaned: false,
         binary: BinaryWatch::new(exe),
     };
+    std::thread::spawn(crate::chat::run);
     match run_loop(&mut host, interval) {
         Exit::Stopped => {
             logging::info("Daemon stopped.");
