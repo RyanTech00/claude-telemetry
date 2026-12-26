@@ -50,7 +50,9 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - **Native agent** — one small binary per OS that reads and prices the logs itself, with the same results as ccusage
 - **Real-time hooks** — instant sync on session end (SessionEnd + Stop hooks)
 - **MCP server** with 12 tools — query usage data directly from Claude Code
-- **Insights Engine** — trend analysis, anomaly detection, cost forecasting, period comparison
+- **Insights** — trend analysis, anomaly detection, cost forecasting, period comparison
+- **Ask Claude about your usage** in the dashboard: Claude Code on a computer you choose answers with your own plan, next to charts of the stored figures. It gets no tools and no files
+- **Weekly limit advice** — a warning when this week's pace won't last until the reset, with the machine working at high effort and the model to swap
 - **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack/JSON webhooks, for project budgets and plan limits at 90% and 100%, plan limits that stopped updating (an expired Claude login), plan renewals and new releases (on Telegram with a button that updates your agents). Each alert goes out once per channel, in your time zone, with a link to the right page; the Telegram bot also answers `/status`, `/limits`, `/today` and `/mute 2h`
 - **Every Claude model** — families and versions (Opus, Sonnet, Haiku, Fable, and future ones) are detected from your data
 - **Light and dark theme** — or follow the system setting
@@ -76,6 +78,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
    9. [`supabase/migrations/009_versions_and_updates.sql`](supabase/migrations/009_versions_and_updates.sql)
    10. [`supabase/migrations/010_app_settings.sql`](supabase/migrations/010_app_settings.sql)
    11. [`supabase/migrations/011_machine_keys.sql`](supabase/migrations/011_machine_keys.sql)
+   12. [`supabase/migrations/012_insights_chat.sql`](supabase/migrations/012_insights_chat.sql)
 
    Or skip this step: once the dashboard is up and you've signed in, *Settings → Data* applies them for you with a Supabase access token (it also does this on every future upgrade).
 4. Authentication > URL Configuration:
@@ -144,6 +147,8 @@ Sample data.
 | ![Plan limits from Claude](docs/screenshot-limits.png) | ![The current 5-hour window on each PC](docs/screenshot-blocks.png) |
 | **Machines, keys and versions** | **Alerts** |
 | ![Settings: each machine's key and the versions](docs/screenshot-machines.png) | ![Settings: alerts and where to send them](docs/screenshot-alerts.png) |
+| **Insights** | **Ask Claude about your usage** |
+| ![Insights: trends, forecast and recommendations](docs/screenshot-insights.png) | ![A question answered with a chart of the stored figures](docs/screenshot-chat.png) |
 
 ## Architecture
 
@@ -155,14 +160,14 @@ Sample data.
 |---|---|
 | **Overview** | Total cost, daily chart, model pie, machine cards, plan savings, rate limits |
 | **Daily** | Stacked area chart with daily/weekly toggle, top 10 days, hour heatmap |
-| **Blocks** | The 5-hour limit, the current window on each PC, recent windows |
+| **Blocks** | The 5-hour and weekly limits, whether the week will last, the current window on each PC |
 | **Limits** | Plan limits over time, weekly pace, subscription and renewal |
 | **Projects** | Cost by project, pie distribution, budget progress bars, full table |
 | **Models** | Opus/Sonnet/Haiku breakdown, mix over time, savings alert |
 | **Machines** | Per-machine cards, comparison chart, daily pace, status badges |
 | **Deploy** | Registers a new machine, shows its key once and the commands to copy |
 | **Sessions** | Paginated table with sorting, filters by machine/project/type |
-| **Insights** | Plan value, burn rate, rate limits, budgets, trend analysis, cross-machine |
+| **Insights** | A chat about your usage, trends, forecast, unusual days, what changed, recommendations |
 | **Settings** | General, Alerts, Budgets, Machines & versions (keys, updates), Data (database updates, retention, export) |
 
 ## CLI Reference
@@ -294,7 +299,7 @@ Or just star the repo — it helps a lot!
 
 See [GitHub Releases](https://github.com/RyanTech00/claude-telemetry/releases) for changelog.
 
-Latest: **v0.6.0** — a key for each machine. Agents send their data through your dashboard with a key that only opens that machine's data, so the Supabase service key stays on the server. Also: an alert when the plan limits stop updating, your plan detected from Claude, Settings in tabs, and clearer 5-hour windows. Upgrading: redeploy the dashboard, apply migration `011` from *Settings → Data*, update the agents, then replace the service key ([steps](https://claude-telemetry.ryanbarbosa.com/guide/upgrading#to-v0-6-0)).
+Latest: **v0.6.0** — a key for each machine. Agents send their data through your dashboard with a key that only opens that machine's data, so the Supabase service key stays on the server. Also: an alert when the plan limits stop updating, a chat about your usage in Insights, advice when the weekly limit won't last, your plan detected from Claude, Settings in tabs, and clearer 5-hour windows. Upgrading: redeploy the dashboard, apply migrations `011` and `012` from *Settings → Data*, update the agents, then replace the service key ([steps](https://claude-telemetry.ryanbarbosa.com/guide/upgrading#to-v0-6-0)).
 
 v0.5.1 — alerts without a scheduler: the agents ask the dashboard for the alert checks, alerts rebuilt with Telegram commands, a security audit, and signed releases.
 

@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 /// and while it doesn't.
 const FAST_S: u64 = 4;
 const NORMAL_S: u64 = 60;
-const OFF_S: u64 = 300;
+const OFF_S: u64 = 120;
 /// A dashboard older than the chat.
 const NO_CHAT_S: u64 = 3600;
 
@@ -309,6 +309,23 @@ mod tests {
     fn never_from_a_relative_folder() {
         assert_eq!(claude_in(Path::new(".")), None);
         assert_eq!(claude_in(Path::new("bin")), None);
+    }
+
+    /// By hand, against a local dashboard, with the real Claude Code:
+    /// `CHAT_URL=http://127.0.0.1:5204/api/agent-chat cargo test chat_for_real -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn chat_for_real() {
+        let url = std::env::var("CHAT_URL").unwrap();
+        let c = Config::parse(
+            r#"{"machine_id":"11111111-2222-4333-8444-555555555550","api_key":"demo-key"}"#,
+        )
+        .unwrap();
+        let end = Instant::now() + Duration::from_secs(240);
+        while Instant::now() < end {
+            println!("{:?}", step(&c, &url));
+            std::thread::sleep(Duration::from_secs(2));
+        }
     }
 
     #[test]

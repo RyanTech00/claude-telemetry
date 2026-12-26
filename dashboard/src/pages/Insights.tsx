@@ -98,7 +98,7 @@ function CostChartWithForecast({ trends }: { trends: TrendsData }) {
   return (
     <div className="card p-4">
       <h3 className="mb-3 text-sm font-medium">Daily cost and forecast</h3>
-      <ResponsiveContainer width="100%" height={250}>
+      <ResponsiveContainer width="100%" height={225}>
         <AreaChart data={chartData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" />
           <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#94a3b8" }} />
@@ -243,7 +243,7 @@ export function Insights() {
   }
 
   if (advice && advice.level !== "ok") {
-    insights.push({ icon: IconAlert, title: advice.title, text: [advice.text, ...advice.tips].join(" "), color: advice.level === "over" ? "rose" : "amber" });
+    insights.push({ icon: IconAlert, title: advice.title, text: [advice.text, ...advice.tips.slice(0, 1)].join(" "), color: advice.level === "over" ? "rose" : "amber" });
   }
 
   for (const alert of thresholdAlerts) {

@@ -26,7 +26,7 @@ function Evidence({ data }: { data: ChatDataset }) {
   const max = data.unit === "percent" ? 100 : Math.max(...data.rows.map((r) => r.value), 0) || 1;
   const levels = data.kind === "stacked" ? [...new Set(data.rows.flatMap((r) => Object.keys(r.parts ?? {})))].sort((a, b) => effortRank(a) - effortRank(b)) : [];
   return (
-    <figure className="mt-3 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
+    <figure className="min-w-0 rounded-lg border border-white/[0.06] bg-white/[0.02] p-3">
       <figcaption className="mb-2 text-[11px] font-medium text-slate-400">{data.title}</figcaption>
       {data.kind === "line" ? (
         <ResponsiveContainer width="100%" height={130}>
@@ -132,7 +132,11 @@ export function InsightsChat() {
     return () => clearInterval(t);
   }, [open, refresh]);
 
-  useEffect(() => { list.current?.scrollTo({ top: list.current.scrollHeight }); }, [messages, waiting === null]);
+  // The last question on top, so its answer is read from the start and not from its charts.
+  useEffect(() => {
+    const last = list.current?.lastElementChild as HTMLElement | null;
+    if (messages.length && last) list.current!.scrollTo({ top: last.offsetTop - list.current!.offsetTop });
+  }, [messages]);
 
   const ask = async (question: string) => {
     const q = question.trim();
@@ -160,6 +164,7 @@ export function InsightsChat() {
       finish({ answer: errorText(e), evidence: [], failed: true });
     }
     setWaiting(null);
+    void refresh(); // when it was last seen
   };
 
   const example = async (q: string) => {
@@ -215,17 +220,21 @@ export function InsightsChat() {
                 {messages.map((m, i) => (
                   <div key={i}>
                     <p className="ml-auto w-fit max-w-[85%] whitespace-pre-wrap break-words rounded-xl rounded-br-sm bg-sky-500/15 px-3 py-2 text-xs text-slate-200">{m.question}</p>
-                    <div className="mt-2 max-w-2xl text-xs leading-relaxed">
+                    <div className="mt-2 text-xs leading-relaxed">
                       {m.answer === null ? (
                         <p className="flex items-center gap-2 text-slate-500">
                           <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
                           Asking Claude on {machine.name}... {waiting ? `${waiting} s` : ""}
-                          {waiting !== null && waiting > 75 && " It's taking long: is that computer on?"}
+                          {waiting !== null && waiting > 20 && (awake ? " Longer than usual." : " It can take 2 minutes to connect the first time. Is that computer on?")}
                         </p>
                       ) : (
-                        <p className={`whitespace-pre-wrap break-words ${m.failed ? "text-rose-400" : "text-slate-200"}`}>{m.answer}</p>
+                        <p className={`max-w-3xl whitespace-pre-wrap break-words ${m.failed ? "text-rose-400" : "text-slate-200"}`}>{m.answer}</p>
                       )}
-                      {m.evidence.map((d) => <Evidence key={d.id} data={d} />)}
+                      {m.evidence.length > 0 && (
+                        <div className={`mt-3 grid items-start gap-3 ${m.evidence.length > 1 ? "lg:grid-cols-2" : "max-w-3xl"}`}>
+                          {m.evidence.map((d) => <Evidence key={d.id} data={d} />)}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
