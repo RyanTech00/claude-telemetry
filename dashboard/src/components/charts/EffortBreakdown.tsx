@@ -79,9 +79,9 @@ export function EffortBreakdown({ dateRange }: { dateRange: { start: string; end
   const machineName = (id: string) => machines.find((m) => m.id === id)?.name ?? id.slice(0, 8);
 
   return (
-    <div className="card p-4">
+    <div className="card p-5">
       <div className="mb-4 flex items-center justify-between">
-        <h3 className="text-sm font-medium">Reasoning Effort</h3>
+        <h3 className="card-title">Reasoning Effort</h3>
         <div className="flex overflow-hidden rounded-lg border border-white/[0.08] text-xs">
           {(["total", "output"] as Metric[]).map((m) => (
             <button
@@ -104,11 +104,12 @@ export function EffortBreakdown({ dateRange }: { dateRange: { start: string; end
       )}
 
       {!loading && !error && total > 0 && (
-        <div className="space-y-6">
+        <div className="grid gap-x-8 gap-y-6 xl:grid-cols-5">
+          <div className="min-w-0 space-y-6 xl:col-span-2">
           {/* Overall effort mix */}
           <div>
             <StackedBar parts={sortedEfforts(byEffort)} total={total} />
-            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400">
+            <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-slate-400">
               {sortedEfforts(byEffort).map(([e, v]) => (
                 <span key={e} className="flex items-center gap-1.5">
                   <span className="inline-block h-2 w-2 rounded-full" style={{ backgroundColor: effortColor(e) }} />
@@ -127,7 +128,7 @@ export function EffortBreakdown({ dateRange }: { dateRange: { start: string; end
                 .map(([id, m]) => [id, m, [...m.values()].reduce((a, b) => a + b, 0)] as const)
                 .sort((a, b) => b[2] - a[2])
                 .map(([id, m, t]) => (
-                  <div key={id} className="grid grid-cols-[140px_1fr_80px] items-center gap-3 text-xs">
+                  <div key={id} className="grid grid-cols-[minmax(80px,120px)_1fr_64px] items-center gap-3 text-xs">
                     <span className="truncate text-slate-300">{machineName(id)}</span>
                     <StackedBar parts={sortedEfforts(m)} total={t} />
                     <span className="text-right font-mono text-slate-400">{fmtTokens(t)}</span>
@@ -136,8 +137,10 @@ export function EffortBreakdown({ dateRange }: { dateRange: { start: string; end
             </div>
           )}
 
+          </div>
+
           {/* Model x effort table */}
-          <div className="overflow-x-auto">
+          <div className="min-w-0 overflow-x-auto xl:col-span-3">
             <table className="w-full text-xs">
               <thead>
                 <tr className="border-b border-white/[0.06] text-slate-500">
@@ -168,7 +171,7 @@ export function EffortBreakdown({ dateRange }: { dateRange: { start: string; end
                         <td className="py-1.5 text-right font-mono text-slate-400">{fmtTokens(r.output)}</td>
                         <td className="py-1.5 pl-4">
                           <div className="flex items-center gap-2">
-                            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-white/[0.04]">
+                            <div className="hidden h-1.5 w-20 overflow-hidden sm:block rounded-full bg-white/[0.04]">
                               <div className="h-full" style={{ width: `${pct}%`, backgroundColor: effortColor(r.effort) }} />
                             </div>
                             <span className="font-mono text-slate-300">{pct.toFixed(1)}%</span>

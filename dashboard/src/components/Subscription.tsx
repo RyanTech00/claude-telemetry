@@ -69,10 +69,9 @@ export function SubscriptionCard({ sub }: { sub: Subscription | null }) {
             Renews <span className="font-medium text-white">{dayLabel(renewal)}</span>{" "}
             <span className={daysLeft != null && daysLeft <= 3 ? "text-amber-400" : "text-slate-500"}>({untilLabel(renewal)})</span>
           </p>
-          <p className="text-[11px] text-slate-600">
+          <p className="text-[11px] text-slate-500">
             Estimated from the day you subscribed ({sub.startedAt?.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}),
-            assuming monthly billing. Claude doesn't say whether it was set to stop: if you cancelled on claude.ai, the plan
-            ends that day instead.
+            billed monthly. If you cancelled on claude.ai, the plan ends that day instead.
           </p>
         </div>
       ) : null}

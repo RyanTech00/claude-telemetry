@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { rangeToDate, formatTokens } from "../lib/dateUtils";
 import { DateRangePicker } from "../components/filters/DateRangePicker";
+import { PageHeader } from "../components/PageHeader";
 import { EffortBreakdown } from "../components/charts/EffortBreakdown";
 import { useModelUsage } from "../hooks/useModelUsage";
 import { byFamily, familyCostByDate, modelsByFamily } from "../lib/models";
@@ -35,21 +36,10 @@ export function Models() {
   const weeklySavings = opus ? ((opus.cost * 0.5 * 0.8) / activeDays) * 7 : 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-white">Models</h2>
-          <p className="text-xs text-slate-500">Every Claude family and version you used, detected from your data.</p>
-        </div>
+    <div className="space-y-4">
+      <PageHeader title="Models" sub="Every Claude family and version you used, detected from your data." loading={loading}>
         <DateRangePicker value={range} onChange={setRange} />
-      </div>
-
-      {loading && (
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
-          Loading...
-        </div>
-      )}
+      </PageHeader>
 
       {!exact && !loading && (
         <div className="card border-amber-500/20 p-3 text-xs text-amber-400">
@@ -58,7 +48,7 @@ export function Models() {
       )}
 
       {/* One card per family */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-[repeat(auto-fit,minmax(200px,1fr))]">
         {families.map((f) => (
           <div key={f.family} className="card relative overflow-hidden p-4">
             <span className="absolute inset-x-0 top-0 h-0.5" style={{ backgroundColor: f.color }} />
@@ -95,7 +85,7 @@ export function Models() {
         {/* Mix over time */}
         <div className="card p-5 xl:col-span-3">
           <h3 className="card-title mb-4">Model Mix Over Time</h3>
-          <ResponsiveContainer width="100%" height={300}>
+          <ResponsiveContainer width="100%" height={260}>
             <AreaChart data={mixData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" stroke={GRID_STROKE} vertical={false} />
               <XAxis

@@ -7,52 +7,16 @@ import { MetricCard } from "../components/cards/MetricCard";
 import { EmptyState } from "../components/EmptyState";
 import { ModelBadge } from "../components/ModelBadge";
 import { EmptyFolder } from "../components/illustrations/EmptyFolder";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
-} from "recharts";
-
-function CustomPieTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: Array<{ name: string; value: number; payload: { fill: string } }>;
-}) {
-  if (!active || !payload?.length) return null;
-  const entry = payload[0];
-  return (
-    <div className="rounded-lg border border-slate-700 bg-slate-900 p-3 shadow-xl">
-      <div className="flex items-center gap-2 text-xs">
-        <span
-          className="inline-block h-2 w-2 rounded-full"
-          style={{ backgroundColor: entry.payload.fill }}
-        />
-        <span className="font-medium text-white">{entry.name}</span>
-        <span className="ml-2 font-mono text-white">
-          ${entry.value.toFixed(2)}
-        </span>
-      </div>
-    </div>
-  );
-}
+import { PageHeader } from "../components/PageHeader";
+import { ChartTooltip } from "../components/charts/chartTheme";
+import { ResponsiveContainer, Tooltip, PieChart, Pie, Cell } from "recharts";
 
 const TOP_N = 10;
 
-const PIE_COLORS = [
-  "#f43f5e", "#38bdf8", "#34d399", "#8b5cf6",
-  "#f59e0b", "#ec4899", "#06b6d4", "#84cc16",
-  "#94a3b8",
-];
+// The biggest projects, then grey for all the others together.
+const PIE_TOP = 6;
+const PIE_COLORS = ["#8b5cf6", "#38bdf8", "#34d399", "#f59e0b", "#ec4899", "#06b6d4"];
+const OTHERS_COLOR = "#64748b";
 
 export function Projects() {
   const [range, setRange] = useState("30d");
@@ -82,29 +46,23 @@ export function Projects() {
   const filtering = search.trim() !== "" || budgetOnly;
   const tableRows = showAll || filtering ? filtered : filtered.slice(0, TOP_N);
 
-  // Pie data: top 8 + "Others"
   const pieData = useMemo(() => {
-    const top = projects.slice(0, 8);
-    const rest = projects.slice(8);
+    const data = projects
+      .slice(0, PIE_TOP)
+      .filter((p) => p.total_cost > 0)
+      .map((p, i) => ({ name: p.project, value: p.total_cost, color: PIE_COLORS[i] }));
+    const rest = projects.slice(PIE_TOP);
     const restCost = rest.reduce((s, p) => s + p.total_cost, 0);
-    const data = top.map((p) => ({ name: p.project, value: p.total_cost }));
-    if (restCost > 0) data.push({ name: "Others", value: restCost });
+    if (restCost > 0) data.push({ name: `${rest.length} other${rest.length === 1 ? "" : "s"}`, value: restCost, color: OTHERS_COLOR });
     return data;
   }, [projects]);
+  const maxCost = projects[0]?.total_cost || 1;
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold">Projects</h2>
+    <div className="space-y-4">
+      <PageHeader title="Projects" sub="Where your usage went, at API prices" loading={loading}>
         <DateRangePicker value={range} onChange={setRange} />
-      </div>
-
-      {loading && (
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
-          Loading...
-        </div>
-      )}
+      </PageHeader>
 
       {!loading && projects.length === 0 && (
         <EmptyState
@@ -115,18 +73,13 @@ export function Projects() {
       )}
 
       {/* Metric cards */}
-      <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <MetricCard label="Total Projects" value={String(projects.length)} />
         <MetricCard label="Total Cost" value={`$${totalCost.toFixed(2)}`} />
         <MetricCard
           label="Top Project"
-          value={
-            projects.length > 0
-              ? projects[0].project.length > 15
-                ? projects[0].project.slice(0, 15) + "..."
-                : projects[0].project
-              : "—"
-          }
+          textValue
+          value={projects.length > 0 ? projects[0].project : "—"}
           sub={projects.length > 0 ? `$${projects[0].total_cost.toFixed(2)}` : ""}
         />
         <MetricCard
@@ -140,80 +93,12 @@ export function Projects() {
         />
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        {/* Horizontal bar chart */}
-        <div className="card p-4">
-          <h3 className="mb-4 text-sm font-medium">Cost by Project</h3>
-          <ResponsiveContainer width="100%" height={Math.max(200, projects.length * 32)}>
-            <BarChart
-              data={projects.slice(0, 15)}
-              layout="vertical"
-              margin={{ top: 0, right: 20, left: 0, bottom: 0 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" />
-              <XAxis
-                type="number"
-                tick={{ fontSize: 10, fill: "#94a3b8" }}
-                tickFormatter={(v: number) => `$${v}`}
-              />
-              <YAxis
-                type="category"
-                dataKey="project"
-                tick={{ fontSize: 10, fill: "#94a3b8" }}
-                width={140}
-                tickFormatter={(v: string) =>
-                  v.length > 20 ? v.slice(0, 20) + "..." : v
-                }
-              />
-              <Tooltip
-                formatter={(value: number) => [`$${value.toFixed(2)}`, "Cost"]}
-                labelStyle={{ color: "#cbd5e1", fontSize: 11 }}
-                contentStyle={{
-                  backgroundColor: "rgb(15,23,42)",
-                  border: "1px solid rgb(51,65,85)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                  color: "white",
-                }}
-              />
-              <Bar dataKey="total_cost" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        {/* Pie chart */}
-        <div className="card p-4">
-          <h3 className="mb-4 text-sm font-medium">Distribution</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <PieChart>
-              <Pie
-                data={pieData}
-                cx="50%"
-                cy="50%"
-                innerRadius={55}
-                outerRadius={90}
-                paddingAngle={2}
-                dataKey="value"
-              >
-                {pieData.map((_, i) => (
-                  <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                ))}
-              </Pie>
-              <Tooltip content={<CustomPieTooltip />} />
-              <Legend
-                wrapperStyle={{ fontSize: 10 }}
-                iconType="circle"
-                iconSize={8}
-              />
-            </PieChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
-
+      {projects.length > 0 && (
+      <div className={`grid gap-4 xl:grid-cols-3 ${tableRows.length > TOP_N || filtering ? "items-start" : ""}`}>
       {/* Full table */}
-      <div className="card p-4">
+      <div className="card min-w-0 p-5 xl:col-span-2">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium">
+          <h3 className="card-title">
             {filtering
               ? `${filtered.length} of ${projects.length} projects`
               : showAll || projects.length <= TOP_N
@@ -247,12 +132,11 @@ export function Projects() {
             <thead>
               <tr className="border-b border-white/[0.06] text-slate-500">
                 <th className="pb-2 text-left font-medium">Project</th>
-                <th className="pb-2 text-right font-medium">Cost</th>
-                <th className="pb-2 text-right font-medium">%</th>
-                <th className="pb-2 text-left font-medium">Model</th>
-                <th className="pb-2 text-right font-medium">Machines</th>
-                <th className="pb-2 text-left font-medium">Budget</th>
-                <th className="pb-2 text-left font-medium">Bar</th>
+                <th className="pb-2 pl-4 text-right font-medium">Cost</th>
+                <th className="hidden pb-2 pl-3 text-right font-medium sm:table-cell">Share</th>
+                <th className="hidden whitespace-nowrap pb-2 pl-5 text-left font-medium sm:table-cell">Main model</th>
+                <th className="hidden pb-2 pl-3 text-right font-medium md:table-cell">Machines</th>
+                {budgetCount > 0 && <th className="pb-2 pl-5 text-left font-medium">Budget</th>}
               </tr>
             </thead>
             <tbody>
@@ -263,43 +147,17 @@ export function Projects() {
                     key={p.project}
                     className="border-b border-white/[0.03] hover:bg-white/[0.02]"
                   >
-                    <td className="py-1.5 font-medium">{p.project}</td>
-                    <td className="py-1.5 text-right font-mono">
-                      ${p.total_cost.toFixed(2)}
+                    <td className="w-full max-w-0 py-2">
+                      <span className="block truncate font-medium" title={p.project}>{p.project}</span>
+                      <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-white/[0.05]">
+                        <span className="block h-1.5 rounded-full bg-violet-500" style={{ width: `${Math.max(1, (p.total_cost / maxCost) * 100)}%` }} />
+                      </span>
                     </td>
-                    <td className="py-1.5 text-right font-mono text-slate-400">
-                      {pct.toFixed(1)}%
-                    </td>
-                    <td className="py-1.5">
-                      <ModelBadge model={p.primary_model} />
-                    </td>
-                    <td className="py-1.5 text-right font-mono text-slate-400">
-                      {p.machines_used}
-                    </td>
-                    <td className="py-1.5 w-28">
-                      {(() => {
-                        const budget = prefs.project_budgets?.[p.project];
-                        if (!budget) return <span className="text-slate-600">—</span>;
-                        const budgetPct = (p.total_cost / budget) * 100;
-                        const color = budgetPct > 90 ? "bg-rose-500" : budgetPct > 70 ? "bg-amber-500" : "bg-emerald-500";
-                        return (
-                          <div>
-                            <div className="h-2 rounded-full bg-white/[0.04]">
-                              <div className={`h-2 rounded-full ${color}`} style={{ width: `${Math.min(100, budgetPct)}%` }} />
-                            </div>
-                            <span className="text-[9px] text-slate-500">${p.total_cost.toFixed(0)}/${budget}</span>
-                          </div>
-                        );
-                      })()}
-                    </td>
-                    <td className="py-1.5 w-32">
-                      <div className="h-2 rounded-full bg-white/[0.04]">
-                        <div
-                          className="h-2 rounded-full bg-violet-500"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </td>
+                    <td className="py-2 pl-4 text-right font-mono tabular-nums">${p.total_cost.toFixed(2)}</td>
+                    <td className="hidden py-2 pl-3 text-right font-mono tabular-nums text-slate-400 sm:table-cell">{pct.toFixed(1)}%</td>
+                    <td className="hidden py-2 pl-5 sm:table-cell"><ModelBadge model={p.primary_model} /></td>
+                    <td className="hidden py-2 pl-3 text-right font-mono text-slate-400 md:table-cell">{p.machines_used}</td>
+                    {budgetCount > 0 && <td className="py-2 pl-5"><Budget cost={p.total_cost} budget={budgets[p.project]} /></td>}
                   </tr>
                 );
               })}
@@ -317,6 +175,54 @@ export function Projects() {
             {showAll ? `Show top ${TOP_N}` : `Show all ${projects.length} projects`}
           </button>
         )}
+      </div>
+
+      <div className="card p-5">
+        <h3 className="card-title mb-2">Distribution</h3>
+        <div className="grid items-center gap-4 sm:grid-cols-2 xl:grid-cols-1">
+          <div className="relative">
+            <ResponsiveContainer width="100%" height={200}>
+              <PieChart>
+                <Pie data={pieData} cx="50%" cy="50%" innerRadius={62} outerRadius={86} paddingAngle={2} dataKey="value" nameKey="name" stroke="none">
+                  {pieData.map((d) => <Cell key={d.name} fill={d.color} />)}
+                </Pie>
+                <Tooltip content={<ChartTooltip money />} />
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+              <span className="font-mono text-lg font-semibold text-white">${totalCost.toFixed(0)}</span>
+              <span className="text-[10px] uppercase tracking-wider text-slate-500">total</span>
+            </div>
+          </div>
+          <ul className="space-y-2">
+            {pieData.map((d) => (
+              <li key={d.name} className="flex items-center gap-2 text-xs">
+                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: d.color }} />
+                <span className="min-w-0 truncate text-slate-300" title={d.name}>{d.name}</span>
+                <span className="ml-auto font-mono text-slate-400">${d.value.toFixed(2)}</span>
+                <span className="w-10 shrink-0 text-right font-mono text-slate-500">{((d.value / totalCost) * 100).toFixed(0)}%</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+      </div>
+      )}
+    </div>
+  );
+}
+
+function Budget({ cost, budget }: { cost: number; budget?: number }) {
+  if (!budget) return <span className="text-slate-600">—</span>;
+  const pct = (cost / budget) * 100;
+  return (
+    <div className="w-24">
+      <span className="font-mono text-[11px] text-slate-400">${cost.toFixed(0)} / ${budget}</span>
+      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white/[0.05]">
+        <div
+          className={`h-1.5 rounded-full ${pct > 90 ? "bg-rose-500" : pct > 70 ? "bg-amber-500" : "bg-emerald-500"}`}
+          style={{ width: `${Math.min(100, pct)}%` }}
+        />
       </div>
     </div>
   );
