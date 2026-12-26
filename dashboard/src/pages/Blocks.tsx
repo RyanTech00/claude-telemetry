@@ -68,6 +68,17 @@ export function Blocks() {
   const activeBlocks = blocks.filter((b) => b.is_active && !b.is_gap);
   const recentBlocks = blocks.filter((b) => !b.is_gap);
 
+  // The table opens on today's windows (and one from last night while it is
+  // still running). With none today, it opens on the last day that has any.
+  const [showOlder, setShowOlder] = useState(false);
+  const day = (iso: string) => new Date(iso).toDateString();
+  const now = new Date().toDateString();
+  const todays = recentBlocks.filter((b) => b.is_active || day(b.block_start) === now);
+  const newest = recentBlocks.reduce((a, b) => (b.block_start > a ? b.block_start : a), "");
+  const firstRows = todays.length > 0 ? todays : recentBlocks.filter((b) => day(b.block_start) === day(newest));
+  const olderCount = recentBlocks.length - firstRows.length;
+  const tableRows = showOlder ? recentBlocks : firstRows;
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -194,7 +205,12 @@ export function Blocks() {
 
       {/* Blocks table */}
       <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
+        {recentBlocks.length > 0 && (
+          <h3 className="card-title px-3 pb-1 pt-4">
+            {showOlder ? `All windows, last ${range}` : todays.length > 0 ? "Today's windows" : "Last day with usage"}
+          </h3>
+        )}
+        <div id="blocks-table" className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-white/[0.06] text-slate-500">
@@ -208,7 +224,7 @@ export function Blocks() {
               </tr>
             </thead>
             <tbody>
-              {blocks.filter((b) => !b.is_gap).map((b) => (
+              {tableRows.map((b) => (
                 <tr
                   key={b.id}
                   className={`border-b border-white/[0.03] hover:bg-white/[0.02] ${
@@ -240,7 +256,21 @@ export function Blocks() {
           </table>
         </div>
 
-        {blocks.filter((b) => !b.is_gap).length === 0 && !loading && (
+        {olderCount > 0 && (
+          <button
+            onClick={() => setShowOlder((v) => !v)}
+            aria-expanded={showOlder}
+            aria-controls="blocks-table"
+            className="flex w-full items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-sky-400 transition-colors hover:bg-white/[0.03] hover:text-sky-300"
+          >
+            {showOlder ? "Show less" : `Show ${olderCount} earlier window${olderCount === 1 ? "" : "s"}`}
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${showOlder ? "rotate-180" : ""}`}>
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+        )}
+
+        {recentBlocks.length === 0 && !loading && (
           <EmptyState
             illustration={<EmptyTimeline />}
             title="No billing blocks yet"
