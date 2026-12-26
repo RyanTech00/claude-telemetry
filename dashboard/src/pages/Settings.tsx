@@ -5,6 +5,7 @@ import { getStatusDisplay, formatDateTime, formatRelative } from "../lib/machine
 import { usePreferences } from "../hooks/usePreferences";
 import { PLAN_COSTS, planCost } from "../lib/subscription";
 import { daysAgo, today } from "../lib/dateUtils";
+import { AllowedEmails } from "../components/AllowedEmails";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
 import { MachineAccess } from "../components/MachineAccess";
 import { RetentionSection } from "../components/RetentionSection";
@@ -334,21 +335,6 @@ export function Settings({ section }: { section?: string }) {
     }
   }, [deleteTarget, loadMachines]);
 
-  const [allowedEmails, setAllowedEmails] = useState<string[]>([]);
-
-  useEffect(() => {
-    fetch("/api/config", {
-      headers: { Authorization: `Bearer ${localStorage.getItem("claude_tracker_token") || ""}` },
-    })
-      .then((r) => (r.ok ? r.json() : null))
-      // An error response has no allowed_emails: keep the list empty instead of
-      // crashing the whole Settings page on `undefined.length`.
-      .then((data: { allowed_emails?: string[] } | null) =>
-        setAllowedEmails(Array.isArray(data?.allowed_emails) ? data.allowed_emails : []),
-      )
-      .catch((e) => { console.warn("Settings fetch failed:", e.message); });
-  }, []);
-
   const saveThresholds = () => {
     save({
       alert_thresholds: {
@@ -440,23 +426,7 @@ export function Settings({ section }: { section?: string }) {
         <div className="grid items-start gap-5 lg:grid-cols-2">
           <div className="lg:col-span-2"><AppearanceSection /></div>
           <PlanSection prefs={prefs} save={save} />
-      {/* Authorized emails */}
-      <div className="card p-4">
-        <h3 className="mb-3 text-sm font-medium">Authorized Emails</h3>
-        {allowedEmails.length > 0 ? (
-          <ul className="space-y-1">
-            {allowedEmails.map((email, i) => (
-              <li key={i} className="text-xs font-mono text-slate-300">{email}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-slate-500">None found. Without ALLOWED_EMAILS nobody can sign in.</p>
-        )}
-        <p className="mt-3 text-[10px] text-slate-600">
-          To add or remove emails, update the ALLOWED_EMAILS secret in Cloudflare:{" "}
-          <code className="text-slate-400">npx wrangler pages secret put ALLOWED_EMAILS</code>
-        </p>
-      </div>
+      <AllowedEmails />
       {/* About */}
       <div className="card p-4">
         <h3 className="mb-2 text-sm font-medium">About</h3>

@@ -9,7 +9,7 @@
  * The session is created with the admin API (generate_link + verify), so no
  * email is sent at all.
  *
- * Safety: the email must be in ALLOWED_EMAILS (same rule as the magic link);
+ * Safety: the email must be allowed (same rule as the magic link);
  * only a hash of the code is stored; it expires after 5 minutes and allows 5
  * attempts. Each attempt is claimed with a conditional update, so guesses sent
  * in parallel cannot get past that limit. A new code can be asked for every 30
@@ -17,7 +17,7 @@
  * each code also showing up in your Telegram).
  */
 
-import { allowedEmails } from "../../_shared/supabase";
+import { findUserId, isAllowed } from "../../_shared/allowedEmails";
 
 interface Env {
   SUPABASE_URL: string;
@@ -66,24 +66,6 @@ function sb(env: Env, path: string, init: RequestInit = {}): Promise<Response> {
       ...(init.headers ?? {}),
     },
   });
-}
-
-// Same rule as /api/auth/login: only listed emails, and no list means nobody.
-function isAllowed(env: Env, email: string): boolean {
-  return allowedEmails(env).includes(email);
-}
-
-async function findUserId(env: Env, email: string): Promise<string | null> {
-  for (let page = 1; page <= 10; page++) {
-    const res = await sb(env, `/auth/v1/admin/users?page=${page}&per_page=200`);
-    if (!res.ok) return null;
-    const data = (await res.json()) as { users?: Array<{ id: string; email?: string }> };
-    const users = data.users ?? [];
-    const hit = users.find((u) => (u.email ?? "").toLowerCase() === email);
-    if (hit) return hit.id;
-    if (users.length < 200) return null;
-  }
-  return null;
 }
 
 async function loadTelegram(env: Env, userId: string): Promise<TelegramConfig | null> {
@@ -191,7 +173,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const body = (await request.json().catch(() => ({}))) as { action?: string; email?: string; code?: string };
   const email = (body.email ?? "").trim().toLowerCase();
   if (!email || !email.includes("@")) return json({ error: "Enter your email." }, 400);
-  if (!isAllowed(env, email)) return json({ error: "This email is not authorized." }, 403);
+  if (!(await isAllowed(env, email))) return json({ error: "This email is not authorized." }, 403);
 
   const notConnected = json(
     { error: "Telegram sign-in is not set up for this account. Use the email link, then connect Telegram in Settings.", fallback: "email" },

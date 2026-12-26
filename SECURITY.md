@@ -6,7 +6,8 @@ repository. You'll get an answer there.
 
 ## What to know when you host it
 
-- Set `ALLOWED_EMAILS`. Without it the dashboard lets nobody in.
+- Set `ALLOWED_EMAILS` to your own email. Without it the dashboard lets nobody
+  in. The owners listed there can let other people in from Settings.
 - In Supabase, turn off **Authentication → Sign In / Providers → Allow new users to sign up**.
   The dashboard makes the accounts it needs itself, for allowed emails only.
 - The service key stays on the server (Cloudflare Pages Functions). Treat it

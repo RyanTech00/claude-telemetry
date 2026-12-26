@@ -213,6 +213,25 @@ export function setMachineReadAll(id: string, value: boolean): Promise<{ ok: tru
 
 // --- Machine management ---
 
+// --- Who may sign in (functions/api/allowed-emails.ts) ---
+
+export interface AllowedEmails {
+  /** From the ALLOWED_EMAILS secret, partly hidden */
+  owners: string[];
+  /** Added in Settings; in full only for an owner */
+  added: string[];
+  can_manage: boolean;
+  error: string | null;
+}
+
+export function fetchAllowedEmails(): Promise<AllowedEmails> {
+  return fetchJson("allowed-emails");
+}
+
+export function changeAllowedEmail(action: "add" | "remove", email: string): Promise<{ ok: true; alerts_stopped?: boolean }> {
+  return postJson("allowed-emails", { action, email });
+}
+
 export async function deleteMachine(
   id: string,
 ): Promise<{ success: boolean; deleted: string }> {

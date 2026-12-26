@@ -41,7 +41,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - Cross-machine usage pace comparison
 - Model mix analysis (Opus/Sonnet/Haiku breakdown)
 - Reasoning effort breakdown (low → max) per model and per machine, read directly from Claude Code transcripts
-- Sign in with a code from your Telegram bot, or a Supabase magic link; email whitelist
+- Sign in with a code from your Telegram bot, or a Supabase magic link; let other people in from Settings
 - **A key for each machine** that only opens that machine's data; replace it from Settings if you lose a computer
 - Cloudflare Workers proxy: the Supabase service key never leaves the server
 - Deploy page with copy-paste install commands (script, cargo or pip)
@@ -204,7 +204,7 @@ Sample data.
 
 ## Security
 
-- **Dashboard access**: only emails listed in `ALLOWED_EMAILS` can sign in and use the API; every `/api` call checks it. Without it nobody gets in (it fails closed). Set via:
+- **Dashboard access**: only the owners, listed in `ALLOWED_EMAILS`, and the emails an owner adds in *Settings → General* can sign in and use the API; every `/api` call checks it. Without `ALLOWED_EMAILS` nobody gets in (it fails closed). Set the owners via:
   ```bash
   npx wrangler pages secret put ALLOWED_EMAILS
   # value: "you@email.com" or "you@email.com,teammate@email.com"

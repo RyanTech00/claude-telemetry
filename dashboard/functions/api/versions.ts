@@ -4,11 +4,12 @@
  * POST /api/versions { action: "telegram_preview" }  send the release message to your Telegram
  */
 
+import { isAllowed } from "../_shared/allowedEmails";
 import { DASHBOARD_VERSION } from "../_shared/version.generated";
 import { describe, latestUpdates, loadMachines, requestAgentUpdates } from "../_shared/agentUpdates";
 import { dbStatus } from "../_shared/dbMigrations";
 import { latestRelease, releaseMessage, type ReleaseEnv } from "../_shared/releases";
-import { json, mayChange, sb, signedInUser, type SbEnv } from "../_shared/supabase";
+import { json, sb, signedInUser, type SbEnv } from "../_shared/supabase";
 import { ensureWebhook, tg, type TelegramConfig } from "../_shared/telegramWebhook";
 import { rememberDashboardUrl } from "../_shared/appSettings";
 
@@ -36,7 +37,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ env, request, waitUntil
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const user = await signedInUser(request, env);
   if (!user) return json({ error: "Sign in again." }, 401);
-  if (!mayChange(env, user.email)) return json({ error: "Your account can't do this." }, 403);
+  if (!(await isAllowed(env, user.email))) return json({ error: "Your account can't do this." }, 403);
   const body = (await request.json().catch(() => ({}))) as { action?: string };
 
   const latest = await latestRelease(env);

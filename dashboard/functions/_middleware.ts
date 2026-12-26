@@ -1,6 +1,6 @@
 /**
- * Every /api/* request needs a signed-in user whose email is in ALLOWED_EMAILS,
- * except the few routes below that check their own credentials.
+ * Every /api/* request needs a signed-in user whose email is in ALLOWED_EMAILS
+ * or was added in Settings (_shared/allowedEmails.ts), except the few routes below that check their own credentials.
  *
  * A valid Supabase session alone is not enough: anyone holding the project's
  * anon key could sign up on Supabase directly and get one. The allowlist is
@@ -8,6 +8,7 @@
  * Without ALLOWED_EMAILS nothing is open (it is required, see the README).
  */
 
+import { isAllowed } from "./_shared/allowedEmails";
 import { allowedEmails } from "./_shared/supabase";
 
 interface Env {
@@ -56,8 +57,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
     return json({ error: "Authentication required" }, 401);
   }
 
-  const allowed = allowedEmails(context.env);
-  if (allowed.length === 0) {
+  if (allowedEmails(context.env).length === 0) {
     return json({ error: "The dashboard has no ALLOWED_EMAILS set: nobody can use it until it is (see the README)." }, 503);
   }
 
@@ -72,7 +72,7 @@ export const onRequest: PagesFunction<Env> = async (context) => {
   if (!userResponse.ok) return json({ error: "Invalid or expired token" }, 401);
   const user = (await userResponse.json().catch(() => null)) as { email?: unknown } | null;
   const email = typeof user?.email === "string" ? user.email.toLowerCase() : "";
-  if (!email || !allowed.includes(email)) return json({ error: "This account isn't allowed on this dashboard." }, 403);
+  if (!(await isAllowed(context.env, email))) return json({ error: "This account isn't allowed on this dashboard." }, 403);
 
   return context.next();
 };

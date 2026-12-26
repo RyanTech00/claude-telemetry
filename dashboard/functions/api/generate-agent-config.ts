@@ -7,8 +7,9 @@
  * dashboard. Only signed-in users on ALLOWED_EMAILS get here (the middleware
  * checks, and so does this route), and the reply is never cached.
  */
+import { isAllowed } from "../_shared/allowedEmails";
 import { newMachineKey } from "../_shared/machineKey";
-import { json, mayChange, signedInUser } from "../_shared/supabase";
+import { json, signedInUser } from "../_shared/supabase";
 
 interface Env {
   SUPABASE_URL: string;
@@ -23,7 +24,7 @@ const NAME_RE = /^[^\u0000-\u001f\u007f<>]{1,64}$/;
 export const onRequestPost: PagesFunction<Env> = async (context) => {
   const user = await signedInUser(context.request, context.env);
   if (!user) return json({ error: "Authentication required" }, 401);
-  if (!mayChange(context.env, user.email)) return json({ error: "This account isn't allowed on this dashboard." }, 403);
+  if (!(await isAllowed(context.env, user.email))) return json({ error: "This account isn't allowed on this dashboard." }, 403);
 
   const body = (await context.request.json().catch(() => ({}))) as { name?: unknown; os?: unknown };
   const name = typeof body.name === "string" ? body.name.trim() : "";

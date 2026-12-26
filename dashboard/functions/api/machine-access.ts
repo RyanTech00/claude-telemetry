@@ -7,15 +7,16 @@
  * does this route). The new key is in the answer once and never cached.
  */
 
+import { isAllowed } from "../_shared/allowedEmails";
 import { newMachineKey } from "../_shared/machineKey";
-import { json, mayChange, sb, signedInUser, type SbEnv } from "../_shared/supabase";
+import { json, sb, signedInUser, type SbEnv } from "../_shared/supabase";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const onRequestPost: PagesFunction<SbEnv> = async ({ request, env }) => {
   const user = await signedInUser(request, env);
   if (!user) return json({ error: "Sign in again." }, 401);
-  if (!mayChange(env, user.email)) return json({ error: "Your account can't do this." }, 403);
+  if (!(await isAllowed(env, user.email))) return json({ error: "Your account can't do this." }, 403);
 
   const body = (await request.json().catch(() => ({}))) as { action?: unknown; id?: unknown; value?: unknown };
   if (typeof body.id !== "string" || !UUID.test(body.id)) return json({ error: "A valid machine id is required." }, 400);
