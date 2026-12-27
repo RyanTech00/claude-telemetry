@@ -1,9 +1,28 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fetchMachines, type AgentConfig } from "../lib/api";
-import { IconKey } from "./icons";
+import { compareVersions, useVersions } from "../hooks/useVersions";
+import { IconAlert, IconKey } from "./icons";
 
 /** The first agent that sets itself up with the machine's own key. */
-export const FIRST_KEY_AGENT = "0.6.0";
+const FIRST_KEY_AGENT = "0.6.0";
+
+/** The latest release when its agent is too old for these commands: the dashboard can be ahead of it. */
+export function useTooOldRelease(): string | null {
+  const latest = useVersions()?.latest?.version;
+  return latest && compareVersions(latest, FIRST_KEY_AGENT) < 0 ? latest : null;
+}
+
+export function NotReleasedYet({ latest }: { latest: string }) {
+  return (
+    <p role="status" className="flex items-start gap-2 text-xs text-amber-400">
+      <IconAlert size={14} className="mt-px shrink-0" />
+      <span>
+        New machines need agent {FIRST_KEY_AGENT}, which isn't released yet: the latest one is {latest} and can't run these commands. Come
+        back when {FIRST_KEY_AGENT} is out.
+      </span>
+    </p>
+  );
+}
 
 export type OS = "windows" | "linux" | "macos";
 export type Method = "script" | "cargo" | "pip";
@@ -99,8 +118,8 @@ export function SetupCommand({ os, config, children }: { os: OS; config: AgentCo
       <p className="flex items-start gap-2 text-[11px] text-slate-500">
         <IconKey size={14} className="mt-px shrink-0" />
         <span>
-          The command has this machine's own key, which only opens its own data. It is gone when you leave this page: for another one, use New
-          key in Settings {"\u2192"} Machines & versions.
+          The command has this machine's own key, which only opens its own data. It is gone when you leave this page: for another one, go to
+          Settings {"\u2192"} Machines & versions.
         </span>
       </p>
       <details className="text-xs text-slate-400">

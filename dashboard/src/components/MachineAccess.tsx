@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useAuth } from "../contexts/AuthContext";
-import { newMachineKey, setMachineReadAll, type AgentConfig } from "../lib/api";
-import { SetupCommand, type OS } from "./MachineKey";
+import { connectMachine, newMachineKey, setMachineReadAll, type AgentConfig } from "../lib/api";
+import { NotReleasedYet, SetupCommand, useTooOldRelease, type OS } from "./MachineKey";
 
 interface Machine {
   id: string;
@@ -23,6 +23,9 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
   const [busy, setBusy] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The machine whose Connect was pressed before there is an agent for it.
+  const [tooSoon, setTooSoon] = useState<string | null>(null);
+  const tooOld = useTooOldRelease();
   const [made, setMade] = useState<{ config: AgentConfig; name: string; os: OS } | null>(null);
 
   // Before migration 011 there is nothing to show or change here.
@@ -40,6 +43,16 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
     } finally {
       setBusy(null);
     }
+  };
+
+  const isNew = (m: Machine) => !m.last_sync_at && !m.own_key_at;
+  const connect = (m: Machine) => {
+    if (tooOld) return setTooSoon(m.id);
+    setTooSoon(null);
+    void run(m.id, async () => {
+      const r = await (owner ? newMachineKey : connectMachine)(m.id);
+      setMade({ config: r, name: m.name, os: osOf(m.os) });
+    });
   };
 
   return (
@@ -77,7 +90,7 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
               />
               Can read all machines
             </label>
-            {asking === m.id ? (
+            {!isNew(m) && (asking === m.id ? (
               <span className="flex items-center gap-2">
                 <span className="text-slate-400">It stops syncing until you set it up again.</span>
                 <button
@@ -99,24 +112,37 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
               <button onClick={() => setAsking(m.id)} className="rounded px-2 py-1 font-medium text-sky-400 hover:bg-sky-500/10">
                 New key
               </button>
-            )}
+            ))}
             </>
+            )}
+            {isNew(m) && made?.config.machine_id !== m.id && (
+              <button
+                onClick={() => connect(m)}
+                disabled={busy === m.id}
+                className="rounded-lg bg-sky-500 px-3 py-1.5 font-medium text-white hover:bg-sky-600 disabled:opacity-50"
+              >
+                {busy === m.id ? "Preparing..." : "Connect"}
+              </button>
+            )}
+            {tooSoon === m.id && tooOld && (
+              <div className="w-full">
+                <NotReleasedYet latest={tooOld} />
+              </div>
+            )}
+            {made?.config.machine_id === m.id && (
+              <div className="w-full rounded-lg border border-white/[0.06] p-3">
+                <SetupCommand key={made.config.api_key} os={made.os} config={made.config}>
+                  <p className="text-xs text-slate-300">
+                    Run this on <span className="font-medium text-white">{made.name}</span>, in {made.os === "windows" ? "PowerShell" : "a terminal"}:
+                  </p>
+                </SetupCommand>
+              </div>
             )}
           </li>
         ))}
       </ul>
 
       {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
-
-      {made && (
-        <div className="mt-3 rounded-lg border border-white/[0.06] p-3">
-          <SetupCommand key={made.config.api_key} os={made.os} config={made.config}>
-            <p className="text-xs text-slate-300">
-              Run this on <span className="font-medium text-white">{made.name}</span>:
-            </p>
-          </SetupCommand>
-        </div>
-      )}
 
       <p className="mt-3 text-[11px] text-slate-500">
         "Can read all machines" is for the answers inside Claude Code (MCP): without it, a machine only sees its own usage.

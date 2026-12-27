@@ -112,7 +112,8 @@ globalThis.fetch = async (input, init = {}) => {
   w.calls.push({ method, table, href: url.href, body });
   if (table === "machines") {
     if (w.no011 && /own_key_at|read_all/.test(url.search + (init.body ?? ""))) return j({ code: "42703" }, 400);
-    const rows = w.machines.filter((m) => q.get("id") === `eq.${m.id}`);
+    const is = { "is.null": (v) => v == null, "is.false": (v) => v === false };
+    const rows = w.machines.filter((m) => q.get("id") === `eq.${m.id}` && ["last_sync_at", "own_key_at", "read_all"].every((c) => !q.has(c) || is[q.get(c)](m[c])));
     if (method === "POST") { w.machines.push(body); return new Response(null, { status: 201 }); }
     if (method === "PATCH") rows.forEach((m) => Object.assign(m, body));
     return j(rows.map((m) => Object.fromEntries((q.get("select") ?? "id").split(",").map((c) => [c, m[c]]))));
@@ -189,6 +190,17 @@ for (const [what, body] of Object.entries({
   check(`someone added in Settings can't ${what}`, r.status === 403 && r.data.error.includes("Only the owner") && !r.text.includes("ct_"));
 }
 check("... and nothing changed", JSON.stringify(w.machines) === keys);
+// Connecting a machine that never sent anything gives no more than adding one.
+w.machines[0].own_key_at = null; w.machines[0].last_sync_at = null;
+r = await admin(access, "machine-access", { action: "connect", id: ME }, "guest");
+check("... but can connect one that never connected", r.status === 200 && /^ct_[0-9a-f]{64}$/.test(r.data.api_key) && w.machines[0].api_key === r.data.api_key);
+for (const [what, state] of Object.entries({ "has synced": { last_sync_at: "2026-12-27T00:00:00Z" }, "uses its own key": { own_key_at: "2026-12-27T00:00:00Z" }, "reads all": { read_all: true } })) {
+  Object.assign(w.machines[0], { api_key: "keep", last_sync_at: null, own_key_at: null, read_all: false }, state);
+  r = await admin(access, "machine-access", { action: "connect", id: ME }, "guest");
+  check(`... not one that ${what}`, r.status === 409 && w.machines[0].api_key === "keep");
+}
+check("... and not signed in: refused", (await admin(access, "machine-access", { action: "connect", id: ME }, "x")).status === 401);
+Object.assign(w.machines[0], { api_key: "key-me", last_sync_at: null, own_key_at: null, read_all: false });
 const whoami = async (who) => (await me.onRequestGet({ request: new Request("https://dash.example.com/api/auth/me", { headers: { Authorization: `Bearer ${who}` } }), env })).json();
 check("the page knows who is the owner", (await whoami("me")).is_owner === true && (await whoami("guest")).is_owner === false);
 check("not signed in, a bad id or action: refused", (await admin(access, "machine-access", { action: "new_key", id: ME }, "x")).status === 401 &&

@@ -1,8 +1,6 @@
 import { useState, useEffect } from "react";
 import { generateAgentConfig, type AgentConfig } from "../lib/api";
-import { IconAlert } from "../components/icons";
-import { compareVersions, useVersions } from "../hooks/useVersions";
-import { FIRST_KEY_AGENT, SetupCommand, type OS } from "../components/MachineKey";
+import { NotReleasedYet, SetupCommand, useTooOldRelease, type OS } from "../components/MachineKey";
 
 function detectOS(): OS {
   const ua = navigator.userAgent.toLowerCase();
@@ -27,9 +25,7 @@ export function Deploy() {
   const [madeName, setMadeName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const versions = useVersions();
-  // The dashboard can be ahead of the last release, whose agent can't run these commands.
-  const tooOld = versions?.latest && compareVersions(versions.latest.version, FIRST_KEY_AGENT) < 0 ? versions.latest.version : null;
+  const tooOld = useTooOldRelease();
 
   // Auto-suggest machine name when OS changes or on mount
   useEffect(() => {
@@ -111,15 +107,7 @@ export function Deploy() {
           {loading ? "Adding..." : config ? "Add another machine" : "Add machine"}
         </button>
 
-        {tooOld && (
-          <p role="status" className="flex items-start gap-2 text-xs text-amber-400">
-            <IconAlert size={14} className="mt-px shrink-0" />
-            <span>
-              New machines need agent {FIRST_KEY_AGENT}, which isn't released yet: the latest one is {tooOld} and can't run these commands.
-              Come back when {FIRST_KEY_AGENT} is out.
-            </span>
-          </p>
-        )}
+        {tooOld && <NotReleasedYet latest={tooOld} />}
         {error && (
           <p className="text-xs text-rose-400">{error}</p>
         )}

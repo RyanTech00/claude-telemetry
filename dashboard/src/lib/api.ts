@@ -216,6 +216,11 @@ export function newMachineKey(id: string): Promise<AgentConfig & { machine: { id
   return postJson("machine-access", { action: "new_key", id });
 }
 
+/** A key for a machine that never connected: anyone who may sign in can ask for it. */
+export function connectMachine(id: string): ReturnType<typeof newMachineKey> {
+  return postJson("machine-access", { action: "connect", id });
+}
+
 /** Lets a machine read the usage of every machine (MCP answers), or only its own. */
 export function setMachineReadAll(id: string, value: boolean): Promise<{ ok: true }> {
   return postJson("machine-access", { action: "read_all", id, value });
@@ -372,7 +377,13 @@ export async function runRetentionNow(): Promise<Record<string, unknown>> {
 // --- Telegram (migration 007) ---
 
 export interface TelegramStatus {
+  /** The dashboard has a bot */
   configured: boolean;
+  /** May set up or change that bot: owners */
+  can_manage?: boolean;
+  /** Connected to a bot of their own, from before 0.6 */
+  own_bot?: boolean;
+  shared_bot_username?: string | null;
   connected: boolean;
   enabled: boolean;
   bot_username: string | null;
@@ -387,7 +398,7 @@ export interface TelegramStatus {
 
 /** Calls /api/telegram; throws an Error carrying the server's readable message. */
 export async function telegramAction(
-  action: "status" | "connect" | "verify" | "test" | "toggle" | "disconnect",
+  action: "status" | "connect" | "remove_bot" | "link" | "verify" | "test" | "toggle" | "disconnect",
   extra: Record<string, unknown> = {},
 ): Promise<TelegramStatus> {
   const res = await fetch(`${API_BASE}/telegram`, {
