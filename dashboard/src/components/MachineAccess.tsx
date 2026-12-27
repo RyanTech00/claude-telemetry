@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AttentionDot } from "./AttentionDot";
 import { useAuth } from "../contexts/AuthContext";
 import { connectMachine, newMachineKey, setMachineReadAll, type AgentConfig } from "../lib/api";
 import { NotReleasedYet, SetupCommand, useTooOldRelease, type OS } from "./MachineKey";
@@ -68,7 +69,10 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
       <ul className="divide-y divide-white/[0.04]">
         {machines.map((m) => (
           <li key={m.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2.5 text-xs">
-            <span className="min-w-[8rem] flex-1 font-medium text-slate-200">{m.name}</span>
+            <span className="flex min-w-[8rem] flex-1 items-center gap-2 font-medium text-slate-200">
+              {m.name}
+              {isNew(m) && <AttentionDot label="Not connected yet" />}
+            </span>
             <span
               className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
                 m.own_key_at ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"

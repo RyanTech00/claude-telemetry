@@ -1,5 +1,6 @@
 import type { ComponentType } from "react";
-import { summarize, useVersions } from "../../hooks/useVersions";
+import { summarize, useAttention, useVersions } from "../../hooks/useVersions";
+import { AttentionDot } from "../AttentionDot";
 import {
   IconBulb,
   IconCalendar,
@@ -86,6 +87,8 @@ export function Brand() {
 
 /** The navigation list, shared by the desktop sidebar and the mobile drawer. */
 export function NavList({ activePage, onNavigate, alertCount = 0 }: SidebarProps) {
+  const { machinesLabel, dataLabel } = useAttention();
+  const settingsLabel = [machinesLabel, dataLabel].filter(Boolean).join(". ");
   return (
     <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Main">
       {NAV_GROUPS.map((group) => (
@@ -119,6 +122,7 @@ export function NavList({ activePage, onNavigate, alertCount = 0 }: SidebarProps
                       {alertCount}
                     </span>
                   )}
+                  {id === "settings" && settingsLabel && <AttentionDot label={settingsLabel} className="mr-1" />}
                 </button>
               );
             })}

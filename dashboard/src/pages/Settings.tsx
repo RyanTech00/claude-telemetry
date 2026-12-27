@@ -8,6 +8,8 @@ import { daysAgo, today } from "../lib/dateUtils";
 import { AllowedEmails } from "../components/AllowedEmails";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
 import { MachineAccess } from "../components/MachineAccess";
+import { AttentionDot } from "../components/AttentionDot";
+import { useAttention, versionsChanged } from "../hooks/useVersions";
 import { RetentionSection } from "../components/RetentionSection";
 import { DatabaseSection } from "../components/DatabaseSection";
 import { VersionsSection } from "../components/VersionsSection";
@@ -302,6 +304,8 @@ export function Settings({ section }: { section?: string }) {
   const { prefs, save } = usePreferences();
   const [machines, setMachines] = useState<Machine[]>([]);
   const [loading, setLoading] = useState(true);
+  const attention = useAttention();
+  const dots: Partial<Record<Tab, string | null>> = { machines: attention.machinesLabel, data: attention.dataLabel };
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
   const [dailyThreshold, setDailyThreshold] = useState("");
   const [weeklyThreshold, setWeeklyThreshold] = useState("");
@@ -330,6 +334,7 @@ export function Settings({ section }: { section?: string }) {
       await deleteMachine(deleteTarget.id);
       setDeleteTarget(null);
       loadMachines();
+      versionsChanged();
     } catch {
       // Error handled by api.ts
     }
@@ -413,11 +418,12 @@ export function Settings({ section }: { section?: string }) {
             href={`#settings/${t.id}`}
             role="tab"
             aria-selected={tab === t.id}
-            className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
+            className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2 text-xs font-medium transition-colors ${
               tab === t.id ? "border-sky-400 text-white" : "border-transparent text-slate-400 hover:text-slate-200"
             }`}
           >
             {t.label}
+            {dots[t.id] && <AttentionDot label={dots[t.id]!} />}
           </a>
         ))}
       </div>

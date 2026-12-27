@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { requestAgentUpdate, sendReleasePreview, telegramAction, type VersionsInfo } from "../lib/api";
-import { compareVersions, loadVersions, summarize, useVersions, type PartState } from "../hooks/useVersions";
+import { AttentionDot } from "./AttentionDot";
+import { compareVersions, loadVersions, machineNeeds, summarize, useVersions, type PartState } from "../hooks/useVersions";
 
 function Badge({ state, outdatedLabel = "Update available", unknownLabel = "Unknown" }: { state: PartState; outdatedLabel?: string; unknownLabel?: string }) {
   const cls =
@@ -16,12 +17,13 @@ function Badge({ state, outdatedLabel = "Update available", unknownLabel = "Unkn
   );
 }
 
-function Row({ label, value, state, hint, outdatedLabel, unknownLabel }: { label: string; value: string; state: PartState; hint?: React.ReactNode; outdatedLabel?: string; unknownLabel?: string }) {
+function Row({ label, value, state, hint, outdatedLabel, unknownLabel, dot }: { dot?: string; label: string; value: string; state: PartState; hint?: React.ReactNode; outdatedLabel?: string; unknownLabel?: string }) {
   return (
     <div className="flex items-start justify-between gap-3 py-2">
       <div className="min-w-0">
         <p className="text-xs text-slate-300">
           {label} <span className="font-mono text-slate-400">{value}</span>
+          {dot && <AttentionDot label={dot} className="ml-2" />}
         </p>
         {hint && <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p>}
       </div>
@@ -139,6 +141,7 @@ export function VersionsSection() {
           <Row
             key={m.id}
             label={`Agent · ${m.name}`}
+            dot={machineNeeds(m, latest) === "update" ? `Needs an update to ${latest}` : undefined}
             value={m.agent_version ?? (m.last_sync_at ? "older than 0.4.0" : "")}
             unknownLabel={!m.agent_version && !m.last_sync_at ? "Not connected yet" : undefined}
             state={m.is_active === false ? "unknown" : agentState(info, m)}

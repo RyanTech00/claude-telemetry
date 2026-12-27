@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { fetchMachines, type AgentConfig } from "../lib/api";
-import { compareVersions, useVersions } from "../hooks/useVersions";
+import { compareVersions, useVersions, versionsChanged } from "../hooks/useVersions";
 import { IconAlert, IconKey } from "./icons";
 
 /** The first agent that sets itself up with the machine's own key. */
@@ -84,6 +84,7 @@ function useConnected(id: string): boolean {
       // A machine that gets a new key has synced before: only a sync from now on counts.
       if (seen && Date.parse(seen) > started - 5000) {
         setConnected(true);
+        versionsChanged(); // its dot goes away
         clearInterval(timer);
       } else if (Date.now() - started > 30 * 60_000) clearInterval(timer);
     }, 5000);

@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { generateAgentConfig, type AgentConfig } from "../lib/api";
+import { versionsChanged } from "../hooks/useVersions";
 import { NotReleasedYet, SetupCommand, useTooOldRelease, type OS } from "../components/MachineKey";
 
 function detectOS(): OS {
@@ -47,6 +48,7 @@ export function Deploy() {
       const name = machineName.trim();
       setConfig(await generateAgentConfig(name, os));
       setMadeName(name);
+      versionsChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to generate config");
     } finally {

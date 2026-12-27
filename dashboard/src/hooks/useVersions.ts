@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { fetchVersions, type VersionsInfo } from "../lib/api";
 
 // One request per page load, shared by the sidebar badge and Settings.
@@ -44,6 +44,43 @@ export function compareVersions(a: string, b: string): number {
   }
   return 0;
 }
+
+/** What a machine is waiting for from its user, or null. */
+export function machineNeeds(m: VersionsInfo["machines"][number], latest: string | undefined): "connect" | "update" | null {
+  if (m.is_active === false) return null;
+  if (!m.agent_version && !m.last_sync_at) return "connect";
+  if (!latest) return null;
+  return !m.agent_version || compareVersions(m.agent_version, latest) < 0 ? "update" : null;
+}
+
+export interface Attention {
+  /** Why Settings → Machines & versions needs a look, or null */
+  machinesLabel: string | null;
+  /** Why Settings → Data does, or null */
+  dataLabel: string | null;
+}
+
+/** What the dots in the menu, and the Settings tabs point at. */
+export function useAttention(): Attention {
+  const v = useVersions();
+  return useMemo(() => {
+    let connect = 0;
+    let update = 0;
+    for (const m of v?.machines ?? []) {
+      const needs = machineNeeds(m, v?.latest?.version);
+      if (needs === "connect") connect++;
+      if (needs === "update") update++;
+    }
+    const count = (n: number, what: string) => (n ? `${n} machine${n === 1 ? "" : "s"} to ${what}` : null);
+    return {
+      machinesLabel: [count(connect, "connect"), count(update, "update")].filter(Boolean).join(", ") || null,
+      dataLabel: v?.database && v.database.current < v.database.latest ? "The database needs an update" : null,
+    };
+  }, [v]);
+}
+
+/** Machines were added, removed or connected: read them again. */
+export const versionsChanged = () => window.dispatchEvent(new Event("versions-updated"));
 
 export type PartState = "current" | "outdated" | "unknown";
 
