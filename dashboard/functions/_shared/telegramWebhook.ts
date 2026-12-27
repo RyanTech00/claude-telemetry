@@ -15,12 +15,17 @@ export const WEBHOOK_PATH = "/api/telegram-webhook";
 export const SECRET_RE = /^[a-f0-9]{64}$/;
 
 export interface TelegramConfig {
+  /** Which of the dashboard's bots the chat was started with (telegramBot.ts). */
+  bot_id?: string | null;
+  /** Filled in from the dashboard's bot; never saved. */
+  shared?: boolean;
   bot_token?: string | null;
   bot_username?: string | null;
   chat_id?: number | null;
   chat_name?: string | null;
   enabled?: boolean;
   link_code?: string | null;
+  link_until?: string | null;
   webhook_secret?: string | null;
   webhook_url?: string | null;
   /** Which updates the webhook was set for: 2 = buttons and commands (0.5.1). */
@@ -66,26 +71,40 @@ function randomHex(bytes: number): string {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-export async function saveTelegram(env: SbEnv, userId: string, cfg: TelegramConfig | null): Promise<boolean> {
+/** What is kept in an account's row: without the shared bot's token and webhook. */
+export function toRow<T extends TelegramConfig>(cfg: T): T {
+  const { shared: _s, ...row } = cfg;
+  if (!row.bot_id) return row as T; // a bot of its own, or the owner's row (it keeps the token)
+  const { bot_token: _t, bot_username: _u, webhook_secret: _w, webhook_url: _l, webhook_version: _v, ...rest } = row;
+  return rest as T;
+}
+
+export async function saveTelegram<T extends TelegramConfig>(env: SbEnv, userId: string, cfg: T | null): Promise<boolean> {
   const res = await sb(env, `user_preferences?user_id=eq.${encodeURIComponent(userId)}`, {
     method: "PATCH",
-    body: JSON.stringify({ telegram: cfg, updated_at: new Date().toISOString() }),
+    body: JSON.stringify({ telegram: cfg && toRow(cfg), updated_at: new Date().toISOString() }),
   });
   return res.ok;
 }
 
-/** Make sure a connected bot calls our webhook. Returns the (possibly updated) config. */
-export async function ensureWebhook(env: SbEnv, userId: string, cfg: TelegramConfig | null, origin: string): Promise<TelegramConfig | null> {
-  if (!cfg?.bot_token || cfg.chat_id == null) return cfg;
-  if (!origin.startsWith("https://")) return cfg; // Telegram only calls https (local dev: no buttons)
+/**
+ * Make sure a connected bot calls our webhook. Returns the webhook's new
+ * details, to be saved, or null when nothing changed.
+ */
+export async function ensureWebhook(
+  cfg: TelegramConfig,
+  origin: string,
+): Promise<Required<Pick<TelegramConfig, "webhook_secret" | "webhook_url" | "webhook_version">> | null> {
+  if (!cfg.bot_token || cfg.chat_id == null) return null;
+  if (!origin.startsWith("https://")) return null; // Telegram only calls https (local dev: no buttons)
   const url = `${origin}${WEBHOOK_PATH}`;
   // Set before 0.5.1 (buttons only): set again so the commands reach us too.
   const current = cfg.webhook_version === WEBHOOK_VERSION;
-  if (current && cfg.webhook_secret && cfg.webhook_url === url) return cfg;
+  if (current && cfg.webhook_secret && cfg.webhook_url === url) return null;
   // A preview deployment (abc123.my-site.pages.dev) doesn't take the webhook from the main site.
   if (cfg.webhook_secret && cfg.webhook_url) {
     try {
-      if (new URL(origin).hostname.endsWith(`.${new URL(cfg.webhook_url).hostname}`)) return cfg;
+      if (new URL(origin).hostname.endsWith(`.${new URL(cfg.webhook_url).hostname}`)) return null;
     } catch {
       /* bad stored url: set it again */
     }
@@ -97,9 +116,16 @@ export async function ensureWebhook(env: SbEnv, userId: string, cfg: TelegramCon
     allowed_updates: ["callback_query", "message"],
     drop_pending_updates: true,
   });
-  if (!r.ok) return cfg;
+  if (!r.ok) return null;
   await tg(cfg.bot_token, "setMyCommands", { commands: COMMANDS });
-  const next = { ...cfg, webhook_secret: secret, webhook_url: url, webhook_version: WEBHOOK_VERSION };
+  return { webhook_secret: secret, webhook_url: url, webhook_version: WEBHOOK_VERSION };
+}
+
+/** The same for an account with a bot of its own (before 0.6), saved in its row. */
+export async function ensureOwnWebhook(env: SbEnv, userId: string, cfg: TelegramConfig, origin: string): Promise<TelegramConfig> {
+  const hook = cfg.shared ? null : await ensureWebhook(cfg, origin);
+  if (!hook) return cfg;
+  const next = { ...cfg, ...hook };
   return (await saveTelegram(env, userId, next)) ? next : cfg;
 }
 

@@ -10,13 +10,13 @@ interface Env {
 function sanitize(row: Record<string, unknown>): Record<string, unknown> {
   if (!("telegram" in row)) return row;
   const tg = row.telegram as
-    | { bot_token?: string; chat_id?: number | null; enabled?: boolean; bot_username?: string; chat_name?: string }
+    | { bot_token?: string; bot_id?: string; chat_id?: number | null; enabled?: boolean; bot_username?: string; chat_name?: string }
     | null;
   return {
     ...row,
     telegram: tg
       ? {
-          connected: !!tg.bot_token && tg.chat_id != null,
+          connected: !!(tg.bot_token || tg.bot_id) && tg.chat_id != null,
           enabled: !!tg.enabled,
           bot_username: tg.bot_username ?? null,
           chat_name: tg.chat_name ?? null,

@@ -19,7 +19,8 @@ import { callingMachine, type CallingMachine } from "../_shared/agentAuth";
 import { planOperation, Refused } from "../_shared/agentDb";
 import { escapeHtml } from "../_shared/alertFormat";
 import { json, sb, type SbEnv } from "../_shared/supabase";
-import { tg, type TelegramConfig } from "../_shared/telegramWebhook";
+import { loadTelegram } from "../_shared/telegramBot";
+import { tg } from "../_shared/telegramWebhook";
 
 /** 500 session rows are about 250 KB; the model lists and limits are far smaller. */
 const MAX_BODY = 4_000_000;
@@ -51,8 +52,7 @@ async function answerOnTelegram(env: SbEnv, machine: CallingMachine, updateId: s
   if (!res.ok) return;
   const row = ((await res.json()) as Array<{ requested_by: string | null; telegram_chat_id: number | null; telegram_message_id: number | null }>)[0];
   if (!row?.requested_by || row.telegram_chat_id == null) return;
-  const prefs = await sb(env, `user_preferences?user_id=eq.${encodeURIComponent(row.requested_by)}&select=telegram`);
-  const cfg = prefs.ok ? ((await prefs.json()) as Array<{ telegram: TelegramConfig | null }>)[0]?.telegram : null;
+  const cfg = await loadTelegram(env, row.requested_by);
   if (!cfg?.bot_token || Number(cfg.chat_id) !== Number(row.telegram_chat_id)) return;
   await tg(cfg.bot_token, "sendMessage", {
     chat_id: cfg.chat_id,

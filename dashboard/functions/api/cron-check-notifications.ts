@@ -30,7 +30,8 @@ import { parseSubscription } from "../../src/lib/subscription";
 import { DASHBOARD_VERSION } from "../_shared/version.generated";
 import { loadMachines } from "../_shared/agentUpdates";
 import { compareVersions, latestRelease, releaseMessage, type Release } from "../_shared/releases";
-import { ensureWebhook, saveTelegram, type TelegramConfig } from "../_shared/telegramWebhook";
+import { ensureBotWebhook, loadBot, withBot } from "../_shared/telegramBot";
+import { ensureOwnWebhook, saveTelegram, type TelegramConfig } from "../_shared/telegramWebhook";
 import { sendTelegramMessage, sendWebhook, toTelegram, zoneOf, dayIn, type Alert } from "../_shared/alertFormat";
 import { alreadySent, deliver, resolveDue, resolveThread, type Target } from "../_shared/alertDelivery";
 import {
@@ -258,7 +259,10 @@ async function channelGone(env: Env, user: UserRow, channel: "webhook" | "telegr
 
 /** Everything one run does: alerts on every channel, then the daily retention. */
 export async function runChecks(env: Env, origin: string): Promise<ChecksResult> {
-  const users = await loadUsers(env);
+  // Everybody's chats are with the dashboard's bot, but for accounts that still have their own.
+  const found = await loadBot(env);
+  const bot = found && (await ensureBotWebhook(env, found, origin));
+  const users = (await loadUsers(env)).map((u) => ({ ...u, telegram: withBot(u.telegram ?? null, bot) }));
   const [release, limits] = await Promise.all([latestRelease(env), latestLimits(env)]);
   const now = new Date();
   const shared: Shared = { release, limits, stopped: await limitsStopped(env, limits, now), spend: new Map() };
@@ -276,7 +280,7 @@ export async function runChecks(env: Env, origin: string): Promise<ChecksResult>
     if (!webhookOn && !telegramOn) continue;
 
     // Chats linked before the webhook existed get it here, so the buttons and commands work.
-    if (telegramOn && tg) tg = user.telegram = (await ensureWebhook(env, user.user_id, tg, origin)) ?? tg;
+    if (telegramOn && tg) tg = user.telegram = await ensureOwnWebhook(env, user.user_id, tg, origin);
 
     const alerts = await checkAlerts(env, user, shared, now);
 

@@ -41,7 +41,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - Cross-machine usage pace comparison
 - Model mix analysis (Opus/Sonnet/Haiku breakdown)
 - Reasoning effort breakdown (low → max) per model and per machine, read directly from Claude Code transcripts
-- Sign in with a code from your Telegram bot, or a Supabase magic link; let other people in from Settings
+- Sign in with a code from the dashboard's Telegram bot, or a Supabase magic link; let other people in from Settings
 - **A key for each machine** that only opens that machine's data; replace it from Settings if you lose a computer
 - Cloudflare Workers proxy: the Supabase service key never leaves the server
 - Add a computer with one command from the Deploy page (script, cargo or pip)
@@ -53,7 +53,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - **Insights** — trend analysis, anomaly detection, cost forecasting, period comparison
 - **Ask Claude about your usage** in the dashboard: Claude Code on a computer you choose answers with your own plan, next to charts of the stored figures. It gets no tools and no files
 - **Weekly limit advice** — a warning when this week's pace won't last until the reset, with the machine working at high effort and the model to swap
-- **Notifications** — Telegram (set up from Settings in about a minute: create a bot, paste its token, press Start) or Discord/Slack/JSON webhooks, for project budgets and plan limits at 90% and 100%, plan limits that stopped updating (an expired Claude login), plan renewals and new releases (on Telegram with a button that updates your agents). Each alert goes out once per channel, in your time zone, with a link to the right page; the Telegram bot also answers `/status`, `/limits`, `/today` and `/mute 2h`
+- **Notifications** — Telegram (one bot per dashboard: the owner pastes its token in Settings, everybody else presses a button and Start; each account's alerts and sign-in codes only go to its own chat) or Discord/Slack/JSON webhooks, for project budgets and plan limits at 90% and 100%, plan limits that stopped updating (an expired Claude login), plan renewals and new releases (on Telegram with a button that updates your agents). Each alert goes out once per channel, in your time zone, with a link to the right page; the Telegram bot also answers `/status`, `/limits`, `/today` and `/mute 2h`
 - **Every Claude model** — families and versions (Opus, Sonnet, Haiku, Fable, and future ones) are detected from your data
 - **Light and dark theme** — or follow the system setting
 - **Setup wizard** (`cc-telemetry setup`) — one command configures hooks, MCP, statusline, daemon
@@ -200,7 +200,7 @@ Sample data.
 
 ## Security
 
-- **Dashboard access**: only the owners, listed in `ALLOWED_EMAILS`, and the emails an owner adds in *Settings → General* can sign in and use the API; every `/api` call checks it. Only the owners can give a machine a new key or let it read all machines, change who signs in, update the database and use the chat. Without `ALLOWED_EMAILS` nobody gets in (it fails closed). Set the owners via:
+- **Dashboard access**: only the owners, listed in `ALLOWED_EMAILS`, and the emails an owner adds in *Settings → General* can sign in and use the API; every `/api` call checks it. Only the owners can set up the Telegram bot, give a machine a new key or let it read all machines, change who signs in, update the database and use the chat. Without `ALLOWED_EMAILS` nobody gets in (it fails closed). Set the owners via:
   ```bash
   npx wrangler pages secret put ALLOWED_EMAILS
   # value: "you@email.com" or "you@email.com,teammate@email.com"
