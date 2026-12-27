@@ -10,6 +10,8 @@ import {
 interface User {
   id: string;
   email: string;
+  /** On ALLOWED_EMAILS, not added in Settings. The server checks it again. */
+  isOwner: boolean;
 }
 
 interface AuthContextValue {
@@ -50,8 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         headers: { Authorization: `Bearer ${t}` },
       });
       if (res.ok) {
-        const data = (await res.json()) as { id: string; email: string };
-        setUser({ id: data.id, email: data.email });
+        const data = (await res.json()) as { id: string; email: string; is_owner?: boolean };
+        setUser({ id: data.id, email: data.email, isOwner: data.is_owner === true });
         setToken(t);
         localStorage.setItem(TOKEN_KEY, t);
         return true;

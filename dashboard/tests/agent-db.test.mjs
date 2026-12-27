@@ -19,6 +19,8 @@ const load = async (name, path) => {
 const { planOperation, MAX_ROWS } = await load("agentDb", "functions/_shared/agentDb.ts");
 const route = await load("route", "functions/api/agent-db.ts");
 const access = await load("access", "functions/api/machine-access.ts");
+const me = await load("me", "functions/api/auth/me.ts");
+const allowed = await load("allowed", "functions/_shared/allowedEmails.ts");
 const generate = await load("generate", "functions/api/generate-agent-config.ts");
 
 const results = [];
@@ -100,7 +102,11 @@ globalThis.fetch = async (input, init = {}) => {
   const body = init.body ? JSON.parse(init.body) : undefined;
   const j = (d, status = 200) => new Response(JSON.stringify(d), { status });
   if (url.hostname === "api.telegram.org") { w.tg.push({ url: url.pathname, body }); return j({ ok: true }); }
-  if (url.pathname === "/auth/v1/user") return new Headers(init.headers).get("Authorization") === "Bearer me" ? j({ id: "u1", email: "me@example.com" }) : j({}, 401);
+  if (url.pathname === "/auth/v1/user") {
+    const email = { "Bearer me": "Me@example.com", "Bearer guest": "guest@example.com" }[new Headers(init.headers).get("Authorization")];
+    return email ? j({ id: "u-" + email, email }) : j({}, 401);
+  }
+  if (url.pathname === "/rest/v1/app_settings") return j([{ key: "allowed_email:guest@example.com", value: {} }]); // added in Settings
   const table = url.pathname.replace("/rest/v1/", "");
   const q = url.searchParams;
   w.calls.push({ method, table, href: url.href, body });
@@ -171,6 +177,20 @@ check("a new key: the old one stops working, the new one works", r.status === 20
 check("... and other machines keep theirs", w.machines[1].api_key === "key-other");
 r = await admin(access, "machine-access", { action: "read_all", id: ME, value: true });
 check("reading everything can be allowed", r.status === 200 && w.machines[0].read_all === true && !r.text.includes("ct_"));
+// Someone added in Settings may sign in, but doesn't decide what machines can read.
+check("(the guest of these tests can sign in)", await allowed.isAllowed(env, "guest@example.com"));
+w.machines[0].read_all = false; w.machines[1].read_all = true;
+const keys = JSON.stringify(w.machines);
+for (const [what, body] of Object.entries({
+  "let a machine read all": { action: "read_all", id: ME, value: true }, "stop one from reading all": { action: "read_all", id: OTHER, value: false },
+  "get the key of one that reads all": { action: "new_key", id: OTHER }, "replace any key": { action: "new_key", id: ME },
+})) {
+  r = await admin(access, "machine-access", body, "guest");
+  check(`someone added in Settings can't ${what}`, r.status === 403 && r.data.error.includes("Only the owner") && !r.text.includes("ct_"));
+}
+check("... and nothing changed", JSON.stringify(w.machines) === keys);
+const whoami = async (who) => (await me.onRequestGet({ request: new Request("https://dash.example.com/api/auth/me", { headers: { Authorization: `Bearer ${who}` } }), env })).json();
+check("the page knows who is the owner", (await whoami("me")).is_owner === true && (await whoami("guest")).is_owner === false);
 check("not signed in, a bad id or action: refused", (await admin(access, "machine-access", { action: "new_key", id: ME }, "x")).status === 401 &&
   (await admin(access, "machine-access", { action: "new_key", id: "1" })).status === 400 && (await admin(access, "machine-access", { action: "zap", id: ME })).status === 400);
 r = await admin(generate, "generate-agent-config", { name: "New PC", os: "linux" });

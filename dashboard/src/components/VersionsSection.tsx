@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { requestAgentUpdate, sendReleasePreview, telegramAction, type VersionsInfo } from "../lib/api";
 import { compareVersions, loadVersions, summarize, useVersions, type PartState } from "../hooks/useVersions";
 
-function Badge({ state, outdatedLabel = "Update available" }: { state: PartState; outdatedLabel?: string }) {
+function Badge({ state, outdatedLabel = "Update available", unknownLabel = "Unknown" }: { state: PartState; outdatedLabel?: string; unknownLabel?: string }) {
   const cls =
     state === "current"
       ? "bg-emerald-500/20 text-emerald-300"
@@ -11,12 +11,12 @@ function Badge({ state, outdatedLabel = "Update available" }: { state: PartState
         : "bg-slate-500/20 text-slate-400";
   return (
     <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium ${cls}`}>
-      {state === "current" ? "Up to date" : state === "outdated" ? outdatedLabel : "Unknown"}
+      {state === "current" ? "Up to date" : state === "outdated" ? outdatedLabel : unknownLabel}
     </span>
   );
 }
 
-function Row({ label, value, state, hint, outdatedLabel }: { label: string; value: string; state: PartState; hint?: React.ReactNode; outdatedLabel?: string }) {
+function Row({ label, value, state, hint, outdatedLabel, unknownLabel }: { label: string; value: string; state: PartState; hint?: React.ReactNode; outdatedLabel?: string; unknownLabel?: string }) {
   return (
     <div className="flex items-start justify-between gap-3 py-2">
       <div className="min-w-0">
@@ -25,14 +25,14 @@ function Row({ label, value, state, hint, outdatedLabel }: { label: string; valu
         </p>
         {hint && <p className="mt-0.5 text-[11px] text-slate-500">{hint}</p>}
       </div>
-      <Badge state={state} outdatedLabel={outdatedLabel} />
+      <Badge state={state} outdatedLabel={outdatedLabel} unknownLabel={unknownLabel} />
     </div>
   );
 }
 
 function agentState(v: VersionsInfo, m: VersionsInfo["machines"][number]): PartState {
   if (!v.latest) return "unknown";
-  if (!m.agent_version) return "outdated";
+  if (!m.agent_version) return m.last_sync_at ? "outdated" : "unknown";
   return compareVersions(m.agent_version, v.latest.version) < 0 ? "outdated" : "current";
 }
 
@@ -139,12 +139,13 @@ export function VersionsSection() {
           <Row
             key={m.id}
             label={`Agent · ${m.name}`}
-            value={m.agent_version ?? "older than 0.4.0"}
+            value={m.agent_version ?? (m.last_sync_at ? "older than 0.4.0" : "")}
+            unknownLabel={!m.agent_version && !m.last_sync_at ? "Not connected yet" : undefined}
             state={m.is_active === false ? "unknown" : agentState(info, m)}
             outdatedLabel={latest ? `${latest} available` : undefined}
             hint={
               updateLine(m) ??
-              (!m.agent_version ? "Update it once by hand: pip install --upgrade cc-telemetry. From then on it can update itself." : undefined)
+              (!m.agent_version && m.last_sync_at ? "Update it once by hand: pip install --upgrade cc-telemetry. From then on it can update itself." : undefined)
             }
           />
         ))}

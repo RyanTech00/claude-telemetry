@@ -200,7 +200,7 @@ Sample data.
 
 ## Security
 
-- **Dashboard access**: only the owners, listed in `ALLOWED_EMAILS`, and the emails an owner adds in *Settings → General* can sign in and use the API; every `/api` call checks it. Without `ALLOWED_EMAILS` nobody gets in (it fails closed). Set the owners via:
+- **Dashboard access**: only the owners, listed in `ALLOWED_EMAILS`, and the emails an owner adds in *Settings → General* can sign in and use the API; every `/api` call checks it. Only the owners can give a machine a new key or let it read all machines, change who signs in, update the database and use the chat. Without `ALLOWED_EMAILS` nobody gets in (it fails closed). Set the owners via:
   ```bash
   npx wrangler pages secret put ALLOWED_EMAILS
   # value: "you@email.com" or "you@email.com,teammate@email.com"

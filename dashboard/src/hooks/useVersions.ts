@@ -58,7 +58,7 @@ export function summarize(v: VersionsInfo): VersionsSummary {
   const latest = v.latest?.version;
   const dashboard: PartState = !latest ? "unknown" : compareVersions(v.dashboard, latest) < 0 ? "outdated" : "current";
   const database: PartState = !v.database ? "unknown" : v.database.current < v.database.latest ? "outdated" : "current";
-  const active = v.machines.filter((m) => m.is_active !== false);
+  const active = v.machines.filter((m) => m.is_active !== false && (m.agent_version || m.last_sync_at));
   const agents: PartState =
     !latest || active.length === 0
       ? "unknown"

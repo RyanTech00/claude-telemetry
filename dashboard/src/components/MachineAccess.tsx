@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useAuth } from "../contexts/AuthContext";
 import { newMachineKey, setMachineReadAll, type AgentConfig } from "../lib/api";
 import { SetupCommand, type OS } from "./MachineKey";
 
@@ -8,6 +9,7 @@ interface Machine {
   os: string | null;
   own_key_at?: string | null;
   read_all?: boolean;
+  last_sync_at?: string | null;
 }
 
 function osOf(os: string | null): OS {
@@ -17,6 +19,7 @@ function osOf(os: string | null): OS {
 
 /** Settings → Machines & versions: which key each machine uses, and what it may read. */
 export function MachineAccess({ machines, onChange }: { machines: Machine[]; onChange: () => void }) {
+  const owner = useAuth().user?.isOwner === true;
   const [busy, setBusy] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -24,7 +27,7 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
 
   // Before migration 011 there is nothing to show or change here.
   if (!machines.some((m) => m.read_all !== undefined)) return null;
-  const full = machines.filter((m) => !m.own_key_at);
+  const full = machines.filter((m) => !m.own_key_at && m.last_sync_at);
 
   const run = async (id: string, what: () => Promise<void>) => {
     setBusy(id);
@@ -43,8 +46,10 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
     <div className="card p-4">
       <h3 className="text-sm font-medium">Access</h3>
       <p className="mb-3 mt-0.5 text-xs text-slate-500">
-        Each machine sends its data with its own key, which only opens its own data. If you lose a computer, give it a new key here: the
-        old one stops working at once.
+        Each machine sends its data with its own key, which only opens its own data.{" "}
+        {owner
+          ? "If you lose a computer, give it a new key here: the old one stops working at once."
+          : "Only the owner of this dashboard can change this."}
       </p>
 
       <ul className="divide-y divide-white/[0.04]">
@@ -56,8 +61,12 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
                 m.own_key_at ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"
               }`}
             >
-              {m.own_key_at ? "Own key" : "Not on its own key yet"}
+              {m.own_key_at ? "Own key" : m.last_sync_at ? "Not on its own key yet" : "Not connected yet"}
             </span>
+            {!owner ? (
+              <span className="text-slate-500">{m.read_all ? "Can read all machines" : "Reads only its own data"}</span>
+            ) : (
+            <>
             <label className="flex cursor-pointer items-center gap-2 text-slate-400">
               <input
                 type="checkbox"
@@ -90,6 +99,8 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
               <button onClick={() => setAsking(m.id)} className="rounded px-2 py-1 font-medium text-sky-400 hover:bg-sky-500/10">
                 New key
               </button>
+            )}
+            </>
             )}
           </li>
         ))}
