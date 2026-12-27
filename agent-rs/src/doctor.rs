@@ -158,6 +158,13 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
             ),
             "",
         );
+    } else if crate::plan_usage::login_refused_at().is_some() {
+        c.check(
+            "Plan limits",
+            false,
+            "",
+            "The Claude login saved here has expired. Run `claude auth login`, with the account you use in the Claude app",
+        );
     } else {
         let rl = crate::plan_usage::collect_rate_limits(&paths.claude_dir, false)
             .and_then(|v| v.into_iter().next());
@@ -178,7 +185,7 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
             !seen.is_empty(),
             &seen,
             &format!(
-                "No Claude Code login and no data in {}. Run `claude`, then /login",
+                "No Claude Code login and no data in {}. Run `claude auth login`",
                 paths.claude_dir.join("statusline.jsonl").display()
             ),
         );
@@ -186,10 +193,10 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
 
     // 3. Config.
     let cfg = config::load().ok();
-    let config_ok = cfg.as_ref().is_some_and(|k| {
-        k.str("machine_id").is_some_and(|s| !s.is_empty())
-            && k.str("supabase_url").is_some_and(|s| !s.is_empty())
-    });
+    let config_ok = cfg.as_ref().is_some_and(crate::supabase::is_configured);
+    let own_key = cfg
+        .as_ref()
+        .is_some_and(|k| config_ok && !crate::supabase::has_service_key(k));
     match &cfg {
         Some(k) => {
             let name = crate::setup::py_str(k.get("machine_name"), "?");
@@ -207,7 +214,12 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
         None => c.check("Config valid", false, "", "Run: cc-telemetry setup"),
     }
 
-    // 4. Supabase reachable (the key is never printed).
+    // 4. The database, through the dashboard or directly (keys are never printed).
+    let reach = if own_key {
+        "Dashboard reachable"
+    } else {
+        "Supabase reachable"
+    };
     if config_ok {
         let r = crate::supabase::Supabase::from_config(cfg.as_ref().unwrap()).and_then(|db| {
             db.select(
@@ -216,16 +228,17 @@ pub fn cmd_doctor(args: &[String]) -> i32 {
             )
         });
         match r {
-            Ok(_) => c.check("Supabase reachable", true, "connected", ""),
-            Err(e) => c.check(
-                "Supabase reachable",
-                false,
+            Ok(_) if own_key => c.check(reach, true, "connected with this machine's own key", ""),
+            Ok(_) => c.check(
+                reach,
+                true,
+                "connected with the project's full key (moves to its own key once the dashboard is on 0.6)",
                 "",
-                &format!("Check URL/key: {e}"),
             ),
+            Err(e) => c.check(reach, false, "", &format!("Check URL/key: {e}")),
         }
     } else {
-        c.check("Supabase reachable", false, "", "Fix config first");
+        c.check(reach, false, "", "Fix config first");
     }
 
     // 5-7. Status line, hooks, MCP server.

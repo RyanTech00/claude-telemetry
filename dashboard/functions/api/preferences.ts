@@ -1,4 +1,5 @@
 import { validWebhookUrl } from "../_shared/alertFormat";
+import { withPlan } from "../_shared/plan";
 
 interface Env {
   SUPABASE_URL: string;
@@ -9,13 +10,13 @@ interface Env {
 function sanitize(row: Record<string, unknown>): Record<string, unknown> {
   if (!("telegram" in row)) return row;
   const tg = row.telegram as
-    | { bot_token?: string; chat_id?: number | null; enabled?: boolean; bot_username?: string; chat_name?: string }
+    | { bot_token?: string; bot_id?: string; chat_id?: number | null; enabled?: boolean; bot_username?: string; chat_name?: string }
     | null;
   return {
     ...row,
     telegram: tg
       ? {
-          connected: !!tg.bot_token && tg.chat_id != null,
+          connected: !!(tg.bot_token || tg.bot_id) && tg.chat_id != null,
           enabled: !!tg.enabled,
           bot_username: tg.bot_username ?? null,
           chat_name: tg.chat_name ?? null,
@@ -63,7 +64,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const rows = (await getRes.json()) as Array<Record<string, unknown>>;
 
   if (rows.length > 0) {
-    return new Response(JSON.stringify(sanitize(rows[0])), {
+    return new Response(JSON.stringify(await withPlan(context.env, sanitize(rows[0]))), {
       headers: { "Content-Type": "application/json" },
     });
   }
@@ -72,7 +73,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const defaults = {
     user_id: userId,
     plan_cost: null,
-    plan_name: "none",
+    plan_name: "auto",
     project_budgets: {},
     alert_thresholds: { daily: 20, weekly: 100 },
     week_start_day: "monday",
@@ -96,7 +97,7 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
   const created = await insertRes.json();
   const result = Array.isArray(created) ? created[0] : created;
 
-  return new Response(JSON.stringify(result), {
+  return new Response(JSON.stringify(insertRes.ok && result ? await withPlan(context.env, result) : result), {
     headers: { "Content-Type": "application/json" },
   });
 };
@@ -157,7 +158,7 @@ export const onRequestPut: PagesFunction<Env> = async (context) => {
   const updated = await res.json();
   const result = Array.isArray(updated) ? updated[0] : updated;
 
-  return new Response(JSON.stringify(result && typeof result === "object" ? sanitize(result) : result), {
+  return new Response(JSON.stringify(res.ok && result && typeof result === "object" ? await withPlan(context.env, sanitize(result)) : result), {
     status: res.status,
     headers: { "Content-Type": "application/json" },
   });

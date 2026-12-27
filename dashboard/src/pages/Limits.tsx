@@ -4,6 +4,7 @@ import { fetchRateLimits } from "../lib/api";
 import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { resetLabel, weeklyPace } from "../lib/rateLimits";
+import { PageHeader } from "../components/PageHeader";
 import { PlanLimits } from "../components/PlanLimits";
 import { SubscriptionCard } from "../components/Subscription";
 import { AXIS_TICK, ChartTooltip, GRID_STROKE } from "../components/charts/chartTheme";
@@ -82,39 +83,22 @@ export function Limits() {
   const pace = latest ? weeklyPace(latest) : null;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-semibold text-white">Plan Limits</h2>
-          <p className="text-xs text-slate-500">Your Claude plan's session and weekly limits, as the Claude app shows them, over time.</p>
-        </div>
-        <div className="flex rounded-lg border border-white/[0.06] p-0.5">
-          {(Object.keys(RANGES) as Range[]).map((r) => (
-            <button
-              key={r}
-              onClick={() => setRange(r)}
-              className={`rounded-md px-3 py-1 text-xs ${range === r ? "bg-white/[0.08] text-white" : "text-slate-500 hover:text-slate-300"}`}
-            >
-              {r}
-            </button>
-          ))}
-        </div>
-      </div>
+    <div className="space-y-4">
+      <PageHeader title="Plan Limits" sub="Your Claude plan's session and weekly limits, as the Claude app shows them, over time." />
 
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="lg:col-span-2">
+        <div className="min-w-0 lg:col-span-2 [&>.card]:h-full">
           {latest?.updatedAt ? (
             <PlanLimits view={latest} showSubscription={false} />
           ) : (
             <div className="card p-5 text-xs text-slate-500">
-              No readings yet. Log in to Claude Code once (<code>claude</code>, then <code>/login</code>) on a machine with the agent,
+              No readings yet. Log in to Claude Code once (<code>claude auth login</code>) on a machine with the agent,
               or run <code>cc-telemetry setup-statusline</code>.
             </div>
           )}
         </div>
 
-        <div className="space-y-4">
-        <SubscriptionCard sub={latest?.subscription ?? null} />
+        <div className="grid content-stretch gap-4 sm:grid-cols-2 lg:grid-cols-1">
         <div className="card p-5">
           <h3 className="text-sm font-medium text-white">Weekly pace</h3>
           {pace && latest?.weeklyResetsAt ? (
@@ -138,13 +122,26 @@ export function Limits() {
             <p className="mt-3 text-xs text-slate-500">Needs a current weekly reading from Claude (with its reset time).</p>
           )}
         </div>
+        <SubscriptionCard sub={latest?.subscription ?? null} />
         </div>
       </div>
 
       <div className="card p-5">
-        <div className="mb-3 flex items-baseline justify-between">
-          <h3 className="text-sm font-medium text-white">History</h3>
-          <span className="text-[11px] text-slate-500">{loading ? "Loading…" : `${points.length} readings`}</span>
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <h3 className="card-title">
+            History <span className="ml-2 text-[11px] font-normal text-slate-500">{loading ? "Loading…" : `${points.length} readings`}</span>
+          </h3>
+          <div className="flex rounded-lg border border-white/[0.06] bg-white/[0.02] p-1">
+            {(Object.keys(RANGES) as Range[]).map((r) => (
+              <button
+                key={r}
+                onClick={() => setRange(r)}
+                className={`rounded-md px-3 py-1 text-xs font-medium transition-colors ${range === r ? "bg-white/[0.08] text-white" : "text-slate-400 hover:text-slate-200"}`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
         </div>
         {points.length > 1 ? (
           <ResponsiveContainer width="100%" height={280}>

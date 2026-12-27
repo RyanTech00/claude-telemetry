@@ -4,12 +4,14 @@
  * POST /api/versions { action: "telegram_preview" }  send the release message to your Telegram
  */
 
+import { isAllowed } from "../_shared/allowedEmails";
 import { DASHBOARD_VERSION } from "../_shared/version.generated";
 import { describe, latestUpdates, loadMachines, requestAgentUpdates } from "../_shared/agentUpdates";
 import { dbStatus } from "../_shared/dbMigrations";
 import { latestRelease, releaseMessage, type ReleaseEnv } from "../_shared/releases";
-import { json, mayChange, sb, signedInUser, type SbEnv } from "../_shared/supabase";
-import { ensureWebhook, tg, type TelegramConfig } from "../_shared/telegramWebhook";
+import { json, signedInUser, type SbEnv } from "../_shared/supabase";
+import { ensureBotWebhook, loadBot, loadTelegram } from "../_shared/telegramBot";
+import { ensureOwnWebhook, tg } from "../_shared/telegramWebhook";
 import { rememberDashboardUrl } from "../_shared/appSettings";
 
 type Env = SbEnv & ReleaseEnv;
@@ -36,7 +38,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ env, request, waitUntil
 export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const user = await signedInUser(request, env);
   if (!user) return json({ error: "Sign in again." }, 401);
-  if (!mayChange(env, user.email)) return json({ error: "Your account can't do this." }, 403);
+  if (!(await isAllowed(env, user.email))) return json({ error: "Your account can't do this." }, 403);
   const body = (await request.json().catch(() => ({}))) as { action?: string };
 
   const latest = await latestRelease(env);
@@ -47,18 +49,20 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
       const r = await requestAgentUpdates(env, latest.version, { via: "dashboard", userId: user.id });
       return json({ ...r, message: describe(r, latest.version) });
     } catch {
-      return json({ error: "The database needs an update first (Settings → Database)." }, 409);
+      return json({ error: "The database needs an update first (Settings → Data)." }, 409);
     }
   }
 
   if (body.action === "telegram_preview") {
-    const res = await sb(env, `user_preferences?user_id=eq.${encodeURIComponent(user.id)}&select=telegram`);
-    let cfg = res.ok ? ((await res.json()) as Array<{ telegram: TelegramConfig | null }>)[0]?.telegram ?? null : null;
+    const bot = await loadBot(env);
+    const cfg = await loadTelegram(env, user.id, bot);
     if (!cfg?.bot_token || cfg.chat_id == null) return json({ error: "Connect Telegram first." }, 400);
-    cfg = await ensureWebhook(env, user.id, cfg, new URL(request.url).origin);
+    const origin = new URL(request.url).origin;
+    if (bot && cfg.shared) await ensureBotWebhook(env, bot, origin);
+    else await ensureOwnWebhook(env, user.id, cfg, origin);
     const msg = releaseMessage(latest, DASHBOARD_VERSION, await loadMachines(env));
-    const sent = await tg(cfg!.bot_token as string, "sendMessage", {
-      chat_id: cfg!.chat_id,
+    const sent = await tg(cfg.bot_token, "sendMessage", {
+      chat_id: cfg.chat_id,
       text: msg.text,
       parse_mode: "HTML",
       disable_web_page_preview: true,

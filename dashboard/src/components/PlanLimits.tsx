@@ -85,15 +85,22 @@ export function PlanLimits({
         </span>
       </div>
 
+      {view.loginExpiredAt && (
+        <p role="alert" className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
+          These limits stopped updating: the Claude login the agent reads them with has expired. On that computer, run{" "}
+          <code className="font-mono">claude auth login</code> in a terminal, with the account you use in the Claude app.
+        </p>
+      )}
+
       <div className="space-y-4">
         {limits.map((l) => (
           <LimitRow key={l.label} limit={l} />
         ))}
       </div>
 
-      {!view.fromClaude && limits.some((l) => l.percent == null) && (
+      {!view.fromClaude && !view.loginExpiredAt && limits.some((l) => l.percent == null) && (
         <p className="mt-3 text-[11px] text-slate-500">
-          No reading in the current window. Log in to Claude Code once (<code>claude</code>, then <code>/login</code>) and the agent
+          No reading in the current window. Log in to Claude Code once (<code>claude auth login</code>) and the agent
           reads these straight from Claude, like the app.
         </p>
       )}

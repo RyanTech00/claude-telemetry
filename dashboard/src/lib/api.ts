@@ -58,6 +58,16 @@ async function postJson<T>(path: string, body: Record<string, unknown>): Promise
   return res.json();
 }
 
+/** "API error 409: {"error":"..."}" → the message in it. */
+export function errorText(e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  try {
+    return (JSON.parse(text.slice(text.indexOf("{"))) as { error?: string }).error || text;
+  } catch {
+    return text;
+  }
+}
+
 // --- RPC endpoints ---
 
 export async function fetchUsageSummary(
@@ -189,9 +199,9 @@ export async function fetchRateLimits(machineId?: string, limit?: string, since?
 
 export interface AgentConfig {
   machine_id: string;
+  /** This machine's own key, shown once */
   api_key: string;
-  supabase_url: string;
-  service_key: string;
+  dashboard_url: string;
 }
 
 export async function generateAgentConfig(
@@ -201,7 +211,41 @@ export async function generateAgentConfig(
   return postJson("generate-agent-config", { name, os });
 }
 
+/** Replaces a machine's key: the old one stops working at once. */
+export function newMachineKey(id: string): Promise<AgentConfig & { machine: { id: string; name: string; os: string | null } }> {
+  return postJson("machine-access", { action: "new_key", id });
+}
+
+/** A key for a machine that never connected: anyone who may sign in can ask for it. */
+export function connectMachine(id: string): ReturnType<typeof newMachineKey> {
+  return postJson("machine-access", { action: "connect", id });
+}
+
+/** Lets a machine read the usage of every machine (MCP answers), or only its own. */
+export function setMachineReadAll(id: string, value: boolean): Promise<{ ok: true }> {
+  return postJson("machine-access", { action: "read_all", id, value });
+}
+
 // --- Machine management ---
+
+// --- Who may sign in (functions/api/allowed-emails.ts) ---
+
+export interface AllowedEmails {
+  /** From the ALLOWED_EMAILS secret, partly hidden */
+  owners: string[];
+  /** Added in Settings; in full only for an owner */
+  added: string[];
+  can_manage: boolean;
+  error: string | null;
+}
+
+export function fetchAllowedEmails(): Promise<AllowedEmails> {
+  return fetchJson("allowed-emails");
+}
+
+export function changeAllowedEmail(action: "add" | "remove", email: string): Promise<{ ok: true; alerts_stopped?: boolean }> {
+  return postJson("allowed-emails", { action, email });
+}
 
 export async function deleteMachine(
   id: string,
@@ -333,7 +377,13 @@ export async function runRetentionNow(): Promise<Record<string, unknown>> {
 // --- Telegram (migration 007) ---
 
 export interface TelegramStatus {
+  /** The dashboard has a bot */
   configured: boolean;
+  /** May set up or change that bot: owners */
+  can_manage?: boolean;
+  /** Connected to a bot of their own, from before 0.6 */
+  own_bot?: boolean;
+  shared_bot_username?: string | null;
   connected: boolean;
   enabled: boolean;
   bot_username: string | null;
@@ -348,7 +398,7 @@ export interface TelegramStatus {
 
 /** Calls /api/telegram; throws an Error carrying the server's readable message. */
 export async function telegramAction(
-  action: "status" | "connect" | "verify" | "test" | "toggle" | "disconnect",
+  action: "status" | "connect" | "remove_bot" | "link" | "verify" | "test" | "toggle" | "disconnect",
   extra: Record<string, unknown> = {},
 ): Promise<TelegramStatus> {
   const res = await fetch(`${API_BASE}/telegram`, {
@@ -377,6 +427,8 @@ export interface NotificationPrefs {
   };
   /** The browser's time zone: dates in alerts use it */
   time_zone?: string | null;
+  /** Day of the month the Claude plan renews, as claude.ai shows it; without it, estimated */
+  renewal_day?: number | null;
   /** Set by the server when the webhook refused for good; cleared on Save */
   webhook_error?: { at: string; message: string } | null;
 }
@@ -384,7 +436,10 @@ export interface NotificationPrefs {
 export interface UserPreferences {
   user_id: string;
   plan_cost: number | null;
+  /** "auto": the plan Claude says you have (plan_cost follows it) */
   plan_name: string;
+  /** The plan the agent last read from Claude ("Pro", "Max 5x"...) */
+  plan_detected?: string | null;
   project_budgets: Record<string, number>;
   alert_thresholds: { daily: number; weekly: number };
   week_start_day: string;
@@ -597,3 +652,31 @@ export function requestAgentUpdate(): Promise<{ message: string; requested: stri
 export function sendReleasePreview(): Promise<{ ok: boolean }> {
   return postJson("versions", { action: "telegram_preview" });
 }
+
+// --- The Insights chat (functions/api/chat.ts) ---
+
+export interface ChatDataset {
+  id: string;
+  title: string;
+  unit: "usd" | "tokens" | "percent";
+  kind: "bars" | "stacked" | "line";
+  rows: Array<{ label: string; value: number; parts?: Record<string, number> }>;
+}
+
+export interface ChatStatus {
+  /** The computer that answers, and when it last looked for questions */
+  machine: { id: string; name: string; seen_at: string | null } | null;
+  machines: Array<{ id: string; name: string; can_answer: boolean }>;
+}
+
+export interface ChatAnswer {
+  status: "pending" | "running" | "done" | "failed";
+  answer: string | null;
+  evidence: ChatDataset[];
+}
+
+export const openChat = () => postJson<ChatStatus>("chat", { action: "open" });
+export const chooseChatMachine = (id: string | null) => postJson<{ ok: true }>("chat", { action: "machine", id });
+export const askChat = (question: string, history: Array<{ question: string; answer: string }>) =>
+  postJson<{ id: string }>("chat", { action: "ask", question, history, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+export const fetchChatAnswer = (id: string) => fetchJson<ChatAnswer>("chat", { id });

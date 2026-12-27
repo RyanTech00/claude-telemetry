@@ -30,7 +30,7 @@ export async function signedInUser(request: Request, env: SbEnv): Promise<{ id: 
   return { id: u.id, email: typeof u.email === "string" ? u.email.toLowerCase() : null };
 }
 
-/** The emails that may use the dashboard. Empty means nobody can: the dashboard fails closed. */
+/** The owners: the emails in the ALLOWED_EMAILS secret (allowedEmails.ts adds the ones from Settings). Empty means nobody can: the dashboard fails closed. */
 export function allowedEmails(env: { ALLOWED_EMAILS?: string }): string[] {
   return (env.ALLOWED_EMAILS || "")
     .split(",")
@@ -38,8 +38,8 @@ export function allowedEmails(env: { ALLOWED_EMAILS?: string }): string[] {
     .filter(Boolean);
 }
 
-/** Whether this email is on ALLOWED_EMAILS (the middleware checks it too, for every /api call). */
-export function mayChange(env: SbEnv, email: string | null): boolean {
+/** Whether this email is an owner (on ALLOWED_EMAILS). */
+export function isOwner(env: SbEnv, email: string | null): boolean {
   return !!email && allowedEmails(env).includes(email);
 }
 

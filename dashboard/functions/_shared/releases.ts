@@ -218,7 +218,7 @@ export function releaseMessage(
   const what = highlights(release.body);
 
   const head = [
-    `🚀 <b>Claude Telemetry ${escapeHtml(release.version)} is out</b>`,
+    `<b>Claude Telemetry ${escapeHtml(release.version)} is out</b>`,
     `You have: dashboard ${escapeHtml(dashboardVersion)} · agents: ${agents}`,
     "",
     ...(what.length ? ["<b>What's new</b>", ...what.map((w) => `• ${w}`), ""] : []),
@@ -228,8 +228,8 @@ export function releaseMessage(
     "<b>How to update</b>",
     canUpdate.length
       ? `• Agents (${canUpdate.map(escapeHtml).join(", ")}): press <b>Update agents now</b>. Each PC needs to be on.`
-      : "• Agents: <code>pip install --upgrade cc-telemetry</code> on each PC.",
-    "• Dashboard: redeploy it, then open <b>Settings → Database</b> if it asks for an update.",
+      : "• Agents: <code>cc-telemetry update</code> on each PC (or <code>pip install --upgrade cc-telemetry</code> if that is older than 0.4.0).",
+    "• Dashboard: redeploy it, then open <b>Settings → Data</b> if it asks for an update.",
   ];
 
   // The full notes go in an expandable quote, cut to fit Telegram's limit.
@@ -248,7 +248,7 @@ export function releaseMessage(
   const quote = kept.length ? [`<blockquote expandable><b>Full release notes</b>\n${kept.join("\n")}</blockquote>`] : [];
 
   const buttons: Array<Array<Record<string, string>>> = [];
-  if (canUpdate.length) buttons.push([{ text: "⬆️ Update agents now", callback_data: `upd:${release.version}` }]);
+  if (canUpdate.length) buttons.push([{ text: "Update agents now", callback_data: `upd:${release.version}` }]);
   buttons.push([{ text: "Release notes", url: release.url }]);
 
   return { text: [...head, ...quote, ...tail].join("\n"), reply_markup: { inline_keyboard: buttons }, canUpdate };

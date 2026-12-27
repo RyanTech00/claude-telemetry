@@ -13,7 +13,7 @@ flags, config file, `features` flags, log files and Supabase requests, plus
 |---|---|
 | `scan.rs`, `parse.rs`, `dedupe.rs`, `pricing.rs`, `report.rs` | the collector: reads `~/.claude/projects/**/*.jsonl`, dedupes and prices it with ccusage 20.1.2's rules (response chains included), every Claude model from the LiteLLM table (embedded, refreshed once a day) |
 | `effort.rs`, `stats.rs` | effort usage and `stats-cache.json` |
-| `sync.rs`, `supabase.rs`, `http.rs` | the sync through PostgREST (ureq + rustls) |
+| `sync.rs`, `supabase.rs`, `http.rs` | the sync, through the dashboard with the machine's own key or straight to PostgREST (ureq + rustls); `own_key.rs` moves machines to the first |
 | `plan_usage.rs`, `limits_watch.rs`, `statusline.rs` | plan limits from the Claude login, the watcher, the status line command |
 | `daemon.rs`, `hook_sync.rs`, `service.rs` | the background loop, the Claude Code hook, Task Scheduler / launchd / systemd |
 | `setup.rs`, `claude_settings.rs`, `doctor.rs`, `migrate.rs` | setup, hooks / status line / MCP registration, health check, moving a PC off the Python agent |
@@ -69,7 +69,9 @@ program; on Windows it has no console window, for the logon task), plus
 
 **Install script.** No admin/root rights. It puts the program in
 `~/.claude-telemetry/bin`, checks it against `SHA256SUMS`, adds the folder to
-the user PATH, then tells you to run `cc-telemetry setup`, or
+the user PATH. With the setup code from the dashboard's Deploy page in
+`CC_TELEMETRY_SETUP` it also sets the computer up and checks it (`setup` reads
+the code). Without it, it tells you to run `cc-telemetry setup`, or
 `cc-telemetry migrate` if an old Python setup exists:
 
 ```

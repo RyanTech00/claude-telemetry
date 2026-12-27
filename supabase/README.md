@@ -19,6 +19,10 @@ Go to **SQL Editor** in the Supabase Dashboard and run each migration **in order
 | 5 | [`005_notifications.sql`](migrations/005_notifications.sql) | Notification history + notifications JSONB column on user_preferences |
 | 6 | [`006_effort_usage.sql`](migrations/006_effort_usage.sql) | Daily usage per reasoning effort level + `get_effort_breakdown` RPC |
 | 7 | [`007_retention_and_fixes.sql`](migrations/007_retention_and_fixes.sql) | v0.4.0: data retention policy (`retention_settings`, `apply_retention`, `get_storage_stats`), ORDER BY fixes in the summary RPCs, `machines.sync_interval_minutes`, RPCs restricted to `service_role` |
+| 8 | [`008_plan_usage.sql`](migrations/008_plan_usage.sql) | plan limits as the Claude app shows them |
+| 9 | [`009_versions_and_updates.sql`](migrations/009_versions_and_updates.sql) | agent versions and update requests |
+| 10 | [`010_app_settings.sql`](migrations/010_app_settings.sql) | shared settings, alerts that replace each other, no access for the public keys |
+| 11 | [`011_machine_keys.sql`](migrations/011_machine_keys.sql) | v0.6.0: each machine uses its own key instead of the service key |
 
 > **Important:** Migrations must be applied sequentially — each builds on the previous.
 

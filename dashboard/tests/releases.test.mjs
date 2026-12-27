@@ -61,7 +61,7 @@ const RELEASE = { version: "0.5.0", name: "v0.5.0", url: "https://github.com/o/r
 const M = (name, agent_version, is_active = true) => ({ name, agent_version, is_active });
 let msg = rel.releaseMessage(RELEASE, "0.4.0", [M("desktop", "0.4.0"), M("laptop", null), M("old-pc", "0.3.9", false), M("<b>work</b>", "0.5.0")]);
 const buttons = msg.reply_markup.inline_keyboard.flat();
-check("message: title, versions and what's new", msg.text.startsWith("🚀 <b>Claude Telemetry 0.5.0 is out</b>") &&
+check("message: title, versions and what's new", msg.text.startsWith("<b>Claude Telemetry 0.5.0 is out</b>") &&
   msg.text.includes("dashboard 0.4.0") && msg.text.includes("<b>What's new</b>\n• Plan limits from Claude\n• Telegram alerts"));
 check("message: full notes in an expandable quote", /<blockquote expandable><b>Full release notes<\/b>\n[\s\S]*<\/blockquote>/.test(msg.text));
 check("message: update button for the outdated agents only", JSON.stringify(msg.canUpdate) === '["desktop"]' &&
@@ -144,6 +144,8 @@ globalThis.fetch = async (input, init = {}) => {
     if (method === "PATCH") { rows.forEach((r) => Object.assign(r, body)); return json([]); }
     return json(rows);
   }
+  if (path === "app_settings" && method === "POST" && body.key === "telegram_bot") { w.bot = body.value; return new Response(null, { status: 201 }); }
+  if (path === "app_settings" && p.get("key") === "eq.telegram_bot" && w.bot) return json([{ value: w.bot }]);
   if (path === "machines") {
     if (w.no009 && p.get("select").includes("agent_version")) return json({ code: "42703", message: "column machines.agent_version does not exist" }, 400);
     return json(w.machines.map((m) => (w.no009 ? { ...m, agent_version: undefined } : m)));
@@ -311,9 +313,9 @@ w.release = { ...RELEASE_JSON };
 const NEW_BOT = "654321:" + "B".repeat(35);
 w.tg = []; w.webhooks = { [BOT]: `${ORIGIN}/api/telegram-webhook`, [NEW_BOT]: `${ORIGIN}/api/telegram-webhook` };
 r = await call(telegram.onRequestPost, `${ORIGIN}/api/telegram`, { method: "POST", body: { action: "connect", token: NEW_BOT } });
-check("connect: removes our webhook from the old bot and the new one, then links",
-  r.status === 200 && r.data.configured === true && !w.webhooks[BOT] && !w.webhooks[NEW_BOT] &&
-  cfg().bot_token === NEW_BOT && !cfg().webhook_secret);
+check("connect: the new bot is the dashboard's and calls it; the old one stops calling",
+  r.status === 200 && r.data.configured === true && !w.webhooks[BOT] && w.webhooks[NEW_BOT] === `${ORIGIN}/api/telegram-webhook` &&
+  w.bot.bot_token === NEW_BOT && cfg().bot_token === NEW_BOT && cfg().chat_id === null && !r.text.includes(NEW_BOT) && !r.text.includes(w.bot.webhook_secret));
 const OTHER_BOT = "777777:" + "C".repeat(35);
 w.webhooks[OTHER_BOT] = "https://someone-else.example/hook";
 r = await call(telegram.onRequestPost, `${ORIGIN}/api/telegram`, { method: "POST", body: { action: "connect", token: OTHER_BOT } });

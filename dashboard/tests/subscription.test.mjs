@@ -14,6 +14,8 @@ const { build } = createRequire(`${repo}/dashboard/package.json`)("esbuild");
 const opts = { format: "esm", platform: "neutral", bundle: true, logLevel: "error" };
 await build({ ...opts, entryPoints: [`${repo}/dashboard/src/lib/subscription.ts`], outfile: `${outDir}/subscription.mjs` });
 await build({ ...opts, entryPoints: [`${repo}/dashboard/functions/api/cron-check-notifications.ts`], outfile: `${outDir}/cron.mjs` });
+await build({ ...opts, entryPoints: [`${repo}/dashboard/functions/api/preferences.ts`], outfile: `${outDir}/preferences.mjs` });
+const prefsApi = await import(pathToFileURL(`${outDir}/preferences.mjs`).href);
 const lib = await import(pathToFileURL(`${outDir}/subscription.mjs`).href);
 const cron = await import(pathToFileURL(`${outDir}/cron.mjs`).href);
 
@@ -29,6 +31,13 @@ check("started on the 31st: last day of February", lib.nextRenewal(D("2026-01-31
 check("... and back to the 31st in March", lib.nextRenewal(D("2026-01-31T08:00:00Z"), D("2027-03-01T00:00:00Z")).toISOString() === "2027-03-31T08:00:00.000Z");
 check("just subscribed: one month later", lib.nextRenewal(D("2026-12-04T10:00:00Z"), D("2026-12-04T10:00:00Z")).toISOString() === "2027-01-04T10:00:00.000Z");
 check("year change", lib.nextRenewal(D("2026-08-20T00:00:00Z"), D("2026-12-25T00:00:00Z")).toISOString() === "2027-01-20T00:00:00.000Z");
+const act = { status: "active", startedAt: D("2026-07-29T09:38:15Z") };
+const at = (day, now, s = act) => { const r = lib.planRenewal(s, day, D(now)); return r && `${r.at.toISOString().slice(0, 10)} ${r.estimated}`; };
+check("no day given: estimated from the start", at(undefined, "2026-12-26T22:00:00Z") === "2026-12-29 true");
+check("the day the user gave wins, and isn't an estimate", at(20, "2026-12-26T22:00:00Z") === "2027-01-20 false");
+check("... also without a start date, and on short months", at(20, "2026-12-26T22:00:00Z", { status: "active", startedAt: null }) === "2027-01-20 false" && at(31, "2027-02-10T00:00:00Z") === "2027-02-28 false");
+check("... a day that makes no sense is ignored", [0, 32, 1.5, "20", null].every((d) => at(d, "2026-12-26T22:00:00Z") === "2026-12-29 true"));
+check("... no renewal when the plan isn't active", at(20, "2026-12-26T22:00:00Z", { ...act, status: "canceled" }) === null);
 check("labels", lib.untilLabel(D("2026-12-07T12:00:00Z"), D("2026-12-04T12:00:00Z")) === "in 3 days" &&
   lib.untilLabel(D("2026-12-05T12:00:00Z"), D("2026-12-04T12:00:00Z")) === "tomorrow" &&
   lib.untilLabel(D("2026-12-04T17:00:00Z"), D("2026-12-04T12:00:00Z")) === "in 5 hours");
@@ -45,6 +54,7 @@ let sub; // details.subscription served by the fake rate_limits
 let history = [];
 let telegrams = [];
 let prefs;
+let patches = [];
 let legacyDb = false;
 let limits = [10, 20]; // latest 5-hour and weekly %
 globalThis.fetch = async (input, init = {}) => {
@@ -57,7 +67,12 @@ globalThis.fetch = async (input, init = {}) => {
   if (url.hostname === "api.github.com") return json({ message: "Not Found" }, 404); // no release yet: no release alerts here
   if (url.pathname === "/rest/v1/machines") return json([]);
   const path = url.pathname.replace("/rest/v1/", "");
-  if (path === "user_preferences") return json([prefs]);
+  if (url.pathname === "/auth/v1/user") return json({ id: "u1" });
+  if (path === "user_preferences") {
+    if (init.method === "POST") prefs = JSON.parse(init.body);
+    if (init.method === "PATCH") { patches.push(JSON.parse(init.body)); prefs = { ...prefs, ...JSON.parse(init.body) }; }
+    return json(prefs ? [prefs] : []);
+  }
   if (path === "rate_limits") {
     const row = { id: 1, timestamp: new Date(now - 5 * 60_000).toISOString(), window_5h_percent: limits[0], window_1w_percent: limits[1] };
     if (url.searchParams.get("select").includes("details")) {
@@ -116,6 +131,16 @@ sub = makeSub(24 * 5); reset();
 await run();
 check("5 days away: nothing yet", telegrams.length === 0);
 
+// The user's own day replaces the estimate in the reminders too.
+const dayIn = (h) => new Date(now + h * HOUR).getUTCDate();
+sub = makeSub(66); reset(); prefs.notifications.renewal_day = dayIn(24 * 12);
+await run();
+check("the user's day is far: no reminder on the estimated one", telegrams.length === 0);
+sub = makeSub(24 * 12); reset(); prefs.notifications.renewal_day = dayIn(48);
+await run();
+check("the user's day is near: reminder, not called an estimate", telegrams.length === 1 && telegrams[0].includes("plan renews") && !telegrams[0].includes("estimated"));
+delete prefs.notifications.renewal_day;
+
 sub = makeSub(66, { billing_issue: true }); reset();
 await run();
 check("payment problem: alert instead of the reminder", telegrams.length === 1 && telegrams[0].includes("needs attention") &&
@@ -158,6 +183,52 @@ check("limit alerts at 90%+ mention free limit resets (5-hour and weekly)", limi
   limitMsgs.every((t) => t.includes("free limit resets") && t.includes("<b>Settings → Usage</b>")) &&
   limitMsgs.some((t) => t.includes("5-hour limit at 95%") && t.includes("<b>95%</b>")));
 limits = [10, 20];
+
+// --- the plan in Settings follows the one Claude reports
+const callPrefs = async (method, body) => {
+  const request = new Request("https://app.test/api/preferences", { method, headers: { Authorization: "Bearer t" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  return (await prefsApi[method === "GET" ? "onRequestGet" : "onRequestPut"]({ request, env })).json();
+};
+let p;
+patches = []; // the cron runs above saved the Telegram webhook
+sub = makeSub(66, { plan: "Pro" });
+prefs = { user_id: "u1", plan_name: "max5x", plan_cost: 100 };
+p = await callPrefs("GET");
+check("a plan picked by hand before gives way to the one Claude reports, with nothing to choose",
+  p.plan_name === "auto" && p.plan_cost === 20 && p.plan_detected === "Pro" && prefs.plan_name === "auto" && prefs.plan_cost === 20);
+for (const name of ["none", null]) {
+  prefs = { user_id: "u1", plan_name: name, plan_cost: null };
+  p = await callPrefs("GET");
+  check(`... and so does "${name}"`, p.plan_name === "auto" && p.plan_cost === 20);
+}
+p = await callPrefs("PUT", { plan_name: "custom", plan_cost: 17 });
+check("a custom price stays as typed", p.plan_name === "custom" && p.plan_cost === 17);
+p = await callPrefs("GET");
+check("... on later visits too", p.plan_name === "custom" && p.plan_cost === 17 && p.plan_detected === "Pro");
+p = await callPrefs("PUT", { plan_name: "auto", plan_cost: null });
+check("back to automatic: the detected plan's price", p.plan_name === "auto" && p.plan_cost === 20 && prefs.plan_cost === 20);
+patches = [];
+await callPrefs("GET");
+check("... saved only when it changes", patches.length === 0);
+sub = makeSub(66, { plan: "Max 20x" });
+p = await callPrefs("GET");
+check("changing plan: the price follows, and is kept for the MCP server", p.plan_cost === 200 && prefs.plan_cost === 200);
+legacyDb = true;
+p = await callPrefs("GET");
+check("nothing read from Claude: the last known price stays", p.plan_cost === 200 && p.plan_detected === null);
+legacyDb = false;
+sub = makeSub(66, { plan: "Team" });
+p = await callPrefs("GET");
+check("a plan without a fixed price: no price instead of a wrong one", p.plan_cost === null && p.plan_detected === "Team");
+prefs = { user_id: "u1", plan_name: "max5x", plan_cost: 100 };
+p = await callPrefs("GET");
+check("... but one picked by hand stays then", p.plan_name === "max5x" && p.plan_cost === 100);
+sub = null;
+p = await callPrefs("GET");
+check("... and when Claude's plan isn't known", p.plan_name === "max5x" && p.plan_cost === 100 && p.plan_detected === null);
+prefs = null; sub = makeSub(66, { plan: "Max 5x" });
+p = await callPrefs("GET");
+check("new users start on Automatic", p.plan_name === "auto" && p.plan_cost === 100);
 
 console.log(results.join("\n"));
 console.log(`\n${results.length} checks passed`);

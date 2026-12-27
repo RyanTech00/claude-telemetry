@@ -34,7 +34,7 @@ def card(x, y, w, h, cls="card"):
     a(f'  <rect class="{cls}" x="{x}" y="{y}" width="{w}" height="{h}" rx="12"/>')
 
 
-a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" fill="none" role="img" aria-label="claude-telemetry architecture: a native agent on each PC syncs Claude Code usage to Supabase; a dashboard on Cloudflare Pages reads it through a server-side proxy">')
+a(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" fill="none" role="img" aria-label="claude-telemetry architecture: a native agent on each PC sends Claude Code usage to the dashboard on Cloudflare Pages with its own key; only the dashboard reads and writes Supabase">')
 a('''  <style>
     text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; }
     .mono { font-family: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace; }
@@ -147,8 +147,8 @@ for i, s in enumerate(("PC 1", "PC 2", "PC 3", "PC N")):
     a(f'  <circle cx="{x + 14}" cy="510" r="4" fill="{col}"/>')
     text(x + 24, 514, s, "row")
 
-# ── Column 2: Supabase ─────────────────────────────────────────────
-X2, W2 = 368, 252
+# ── Column 3: Supabase ─────────────────────────────────────────────
+X2, W2 = 692, 252
 panel(X2, TOP, W2, PH, "Supabase", "PostgreSQL · free tier", "#3ecf8e")
 gx = X2 + 20
 cwid = (W2 - 40 - 8) / 2
@@ -185,14 +185,14 @@ text(gx, 494, "Both sign-ins end in a Supabase session", "sub")
 text(gx, 512, "Migrations applied from the dashboard", "sub")
 text(gx, 530, "A retention policy keeps it in the free tier", "sub")
 
-# ── Column 3: Cloudflare ───────────────────────────────────────────
-X3, W3 = 680, 264
+# ── Column 2: Cloudflare ───────────────────────────────────────────
+X3, W3 = 368, 264
 panel(X3, TOP, W3, PH, "Cloudflare Pages", "Static site + Functions · free", "#f38020")
 kx, kw = X3 + 18, W3 - 36
 
 card(kx, 88, kw, 96)
 text(kx + 16, 112, "Pages Functions", "h")
-text(kx + 16, 132, "/api/* proxy — the keys stay here", "sub")
+text(kx + 16, 132, "Checks each machine's key", "sub")
 text(kx + 16, 150, "Alerts and retention, asked by agents", "sub")
 text(kx + 16, 168, "Telegram bot: login codes, buttons", "sub")
 
@@ -229,32 +229,30 @@ for s_, t in (("Telegram", "blue"), ("Discord", "purple"), ("Slack", "green")):
 
 # ── Arrows between columns ─────────────────────────────────────────
 ax1 = X1 + W1 - 18      # agent card right edge
-bx = X2 + 14            # into Supabase
-a(f'  <path d="M{ax1} 300 C {ax1 + 34} 300, {bx - 30} 150, {bx} 150" stroke="#3fb950" stroke-width="1.6" marker-end="url(#ag)"/>')
-text((ax1 + bx) / 2, 322, "upsert", "lbl", "middle", ' fill="#3fb950"')
-text((ax1 + bx) / 2, 335, "HTTPS", "lbl", "middle", ' fill="#3fb950"')
+bx = X3 + 18            # Pages Functions card
+a(f'  <path d="M{ax1} 300 C {ax1 + 40} 300, {bx - 44} 160, {bx - 3} 160" stroke="#3fb950" stroke-width="1.6" marker-end="url(#ag)"/>')
+text((ax1 + bx) / 2, 322, "HTTPS", "lbl", "middle", ' fill="#3fb950"')
+text((ax1 + bx) / 2, 335, "own key", "lbl", "middle", ' fill="#3fb950"')
 
-# MCP reads Supabase (dashed)
-a(f'  <path d="M{bx} 118 C {bx - 30} 118, {ax1 + 30} 168, {ax1 + 4} 168" stroke="#bc8cff" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ap)"/>')
-text((ax1 + bx) / 2, 112, "MCP", "lbl", "middle", ' fill="#bc8cff"')
-text((ax1 + bx) / 2, 125, "12 tools", "lbl", "middle", ' fill="#bc8cff"')
+# MCP reads through the dashboard too (dashed)
+a(f'  <path d="M{bx} 118 C {bx - 30} 118, {ax1 + 34} 168, {ax1 + 4} 168" stroke="#bc8cff" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#ap)"/>')
+text((ax1 + bx) / 2, 97, "MCP", "lbl", "middle", ' fill="#bc8cff"')
+text((ax1 + bx) / 2, 110, "12 tools", "lbl", "middle", ' fill="#bc8cff"')
 
 # Functions <-> Supabase
-fx = X3 + 18
-sx = X2 + W2 - 14
-a(f'  <line x1="{fx}" y1="127" x2="{sx}" y2="127" stroke="#d29922" stroke-width="1.6" marker-start="url(#aa)" marker-end="url(#aa)"/>')
-text((fx + sx) / 2, 118, "service key", "lbl", "middle", ' fill="#d29922"')
-text((fx + sx) / 2, 145, "server-side", "lbl", "middle", ' fill="#d29922"')
+fx = X3 + W3 - 18
+sx = X2 + 14
+a(f'  <line x1="{fx + 4}" y1="127" x2="{sx}" y2="127" stroke="#d29922" stroke-width="1.6" marker-start="url(#aa)" marker-end="url(#aa)"/>')
+text((fx + sx) / 2 + 2, 118, "service key", "lbl", "middle", ' fill="#d29922"')
+text((fx + sx) / 2 + 2, 145, "server-side", "lbl", "middle", ' fill="#d29922"')
 
 # Sign in -> Supabase Auth (a session from the admin API or the email link)
-ex = X3 + 18
-ux = X2 + W2 - 14
-a(f'  <path d="M{ex} 427 C {ex - 30} 427, {ux + 30} 457, {ux} 457" stroke="#d29922" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aa)"/>')
-text((ex + ux) / 2, 432, "session", "lbl", "middle", ' fill="#d29922"')
+a(f'  <path d="M{fx} 427 C {fx + 34} 427, {sx - 30} 457, {sx} 457" stroke="#d29922" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#aa)"/>')
+text((fx + sx) / 2 + 6, 420, "session", "lbl", "middle", ' fill="#d29922"')
 
 # ── Bottom bar ─────────────────────────────────────────────────────
 a(f'  <rect class="bar" x="16" y="{TOP + PH + 18}" width="{W - 32}" height="34" rx="10"/>')
-text(W / 2, TOP + PH + 39, "One native binary per PC  ·  zero keys in the browser  ·  one dashboard for every PC", "sub", "middle")
+text(W / 2, TOP + PH + 39, "One native binary per PC  ·  one key per PC  ·  zero keys in the browser", "sub", "middle")
 a("</svg>")
 
 open(sys.argv[1], "w", encoding="utf-8", newline="\n").write("\n".join(out) + "\n")

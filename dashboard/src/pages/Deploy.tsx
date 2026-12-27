@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { generateAgentConfig, type AgentConfig } from "../lib/api";
-
-type OS = "windows" | "linux" | "macos";
+import { versionsChanged } from "../hooks/useVersions";
+import { NotReleasedYet, SetupCommand, useTooOldRelease, type OS } from "../components/MachineKey";
 
 function detectOS(): OS {
   const ua = navigator.userAgent.toLowerCase();
@@ -18,159 +18,19 @@ function suggestMachineName(os: OS): string {
   return `${prefix}-pc-${day}${month}`;
 }
 
-interface CommandStep {
-  step: string;
-  label: string;
-  code: string;
-  warning?: string;
-}
-
-function getCommands(
-  os: OS,
-  config: AgentConfig,
-  machineName: string,
-): CommandStep[] {
-  const isWin = os === "windows";
-
-  // The key goes in an environment variable, not on the command line, where
-  // other programs on the machine could see it.
-  const setupCmd = isWin
-    ? [
-        `$env:CC_TELEMETRY_SUPABASE_KEY = "PASTE_YOUR_KEY_HERE"`,
-        `cc-telemetry setup --non-interactive --name "${machineName}" --supabase-url "${config.supabase_url}" --machine-id "${config.machine_id}"`,
-        `Remove-Item Env:CC_TELEMETRY_SUPABASE_KEY`,
-      ].join("\n")
-    : [
-        `CC_TELEMETRY_SUPABASE_KEY="PASTE_YOUR_KEY_HERE" cc-telemetry setup --non-interactive \\`,
-        `  --name "${machineName}" \\`,
-        `  --supabase-url "${config.supabase_url}" \\`,
-        `  --machine-id "${config.machine_id}"`,
-      ].join("\n");
-
-  return [
-    {
-      step: "1",
-      label: "Install",
-      code: "pip install cc-telemetry",
-      warning: "Requires Python 3.11+. Node.js and ccusage come with it, nothing else to install.",
-    },
-    {
-      step: "2",
-      label: "Run setup wizard",
-      code: setupCmd,
-      warning:
-        "Paste the service key from the previous step. The wizard configures hooks, MCP server, statusline, and daemon automatically.",
-    },
-    {
-      step: "3",
-      label: "Verify",
-      code: "cc-telemetry doctor",
-      warning: isWin
-        ? "Run PowerShell as Administrator if the service check fails."
-        : undefined,
-    },
-  ];
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      onClick={() => {
-        navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2000);
-      }}
-      className="rounded-md border border-white/[0.06] bg-white/[0.04] px-2 py-1 text-[10px] font-medium text-slate-400 transition-colors hover:bg-white/[0.08] hover:text-white"
-    >
-      {copied ? "Copied!" : "Copy"}
-    </button>
-  );
-}
-
-function OneTimeKeyModal({
-  serviceKey,
-  onClose,
-}: {
-  serviceKey: string;
-  onClose: () => void;
-}) {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
-  }, [onClose]);
-
-  const handleCopy = () => {
-    navigator.clipboard.writeText(serviceKey);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
-      <div className="absolute inset-0 bg-black/70" />
-      <div className="relative z-10 w-full max-w-lg rounded-xl border border-amber-500/20 bg-slate-900 p-6 shadow-2xl">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="text-lg">{"\uD83D\uDD10"}</span>
-          <h3 className="text-sm font-semibold text-amber-400">
-            Service Key — One-Time View
-          </h3>
-        </div>
-
-        <p className="text-xs text-slate-400 mb-4">
-          This key will only be shown <span className="font-semibold text-white">once</span>.
-          Copy it now and paste it in Step 2 of the setup commands.
-        </p>
-
-        <div className="relative rounded-lg bg-slate-950 border border-white/[0.06] p-4">
-          <code className="block break-all font-mono text-xs text-amber-300 select-all">
-            {serviceKey}
-          </code>
-          <button
-            onClick={handleCopy}
-            className="absolute top-2 right-2 rounded-md bg-amber-500/20 px-3 py-1.5 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/30"
-          >
-            {copied ? "Copied!" : "Copy Key"}
-          </button>
-        </div>
-
-        <div className="mt-4 rounded-lg border border-rose-500/20 bg-rose-500/5 p-3">
-          <p className="text-[11px] text-rose-400">
-            {"\u26A0\uFE0F"} After closing this dialog, the key cannot be retrieved.
-            If you lose it, go to Supabase Dashboard {"\u2192"} Settings {"\u2192"} API {"\u2192"} service_role.
-          </p>
-        </div>
-
-        <div className="mt-5 flex justify-end">
-          <button
-            onClick={onClose}
-            className="rounded-lg bg-white/[0.06] px-4 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.1]"
-          >
-            I've copied the key — close
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function Deploy() {
   const [os, setOs] = useState<OS>(detectOS);
   const [machineName, setMachineName] = useState("");
   const [config, setConfig] = useState<AgentConfig | null>(null);
+  // The key stays only here, in memory: leaving the page forgets it.
+  const [madeName, setMadeName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showKeyModal, setShowKeyModal] = useState(false);
-  const [oneTimeKey, setOneTimeKey] = useState<string | null>(null);
+  const tooOld = useTooOldRelease();
 
   // Auto-suggest machine name when OS changes or on mount
   useEffect(() => {
-    if (!machineName || machineName === suggestMachineName(os === "windows" ? "linux" : os === "linux" ? "macos" : "windows")) {
+    if (!machineName || (["windows", "linux", "macos"] as const).some((o) => machineName === suggestMachineName(o))) {
       setMachineName(suggestMachineName(os));
     }
   }, [os]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -185,11 +45,10 @@ export function Deploy() {
     setLoading(true);
     setError(null);
     try {
-      const cfg = await generateAgentConfig(machineName.trim(), os);
-      setConfig(cfg);
-      // Show the service key in a one-time modal
-      setOneTimeKey(cfg.service_key);
-      setShowKeyModal(true);
+      const name = machineName.trim();
+      setConfig(await generateAgentConfig(name, os));
+      setMadeName(name);
+      versionsChanged();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to generate config");
     } finally {
@@ -197,20 +56,12 @@ export function Deploy() {
     }
   };
 
-  const handleCloseKeyModal = () => {
-    setShowKeyModal(false);
-    // Clear the key from memory — never shown again
-    setOneTimeKey(null);
-  };
-
-  const commands = config ? getCommands(os, config, machineName) : [];
-
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-4">
       <div>
-        <h2 className="text-xl font-semibold">Deploy New Agent</h2>
+        <h2 className="text-xl font-semibold">Add a machine</h2>
         <p className="mt-1 text-xs text-slate-500">
-          Install a tracking agent on a new machine
+          Name the computer and run one command on it
         </p>
       </div>
 
@@ -252,57 +103,27 @@ export function Deploy() {
 
         <button
           onClick={handleGenerate}
-          disabled={loading || !machineName.trim()}
+          disabled={loading || !machineName.trim() || !!tooOld}
           className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-600 disabled:opacity-50"
         >
-          {loading ? "Generating..." : "Generate Commands"}
+          {loading ? "Adding..." : config ? "Add another machine" : "Add machine"}
         </button>
 
+        {tooOld && <NotReleasedYet latest={tooOld} />}
         {error && (
           <p className="text-xs text-rose-400">{error}</p>
         )}
       </div>
 
-      {/* Generated commands */}
       {config && (
-        <div className="space-y-4">
-          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
-            <p className="text-xs text-emerald-400">
-              Machine registered! ID:{" "}
-              <span className="font-mono">{config.machine_id.slice(0, 8)}...</span>
+        <div className="card p-5">
+          <SetupCommand key={config.machine_id} os={os} config={config}>
+            <h3 className="text-sm font-medium text-white">Run this on {madeName}</h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Paste it in {os === "windows" ? "PowerShell" : "a terminal"}. It installs the agent, sets it up and checks it.
             </p>
-          </div>
-
-          {commands.map((cmd) => (
-            <div
-              key={cmd.step}
-              className="card p-4"
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-medium">
-                  <span className="text-sky-400">Step {cmd.step}</span> — {cmd.label}
-                </h3>
-                <CopyButton text={cmd.code} />
-              </div>
-              <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-300">
-                {cmd.code}
-              </pre>
-              {cmd.warning && (
-                <p className="mt-2 text-xs text-amber-400">
-                  {"\u26A0\uFE0F"} {cmd.warning}
-                </p>
-              )}
-            </div>
-          ))}
+          </SetupCommand>
         </div>
-      )}
-
-      {/* One-time key modal */}
-      {showKeyModal && oneTimeKey && (
-        <OneTimeKeyModal
-          serviceKey={oneTimeKey}
-          onClose={handleCloseKeyModal}
-        />
       )}
     </div>
   );

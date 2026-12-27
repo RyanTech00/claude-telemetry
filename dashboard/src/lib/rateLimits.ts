@@ -40,13 +40,15 @@ export interface RateLimitView {
   limits: PlanLimit[];
   breakdown: UsageShare[];
   extraUsageEnabled: boolean | null;
+  /** Since when the agent's Claude login is refused, so it can't read the limits (agent 0.5.2). */
+  loginExpiredAt: Date | null;
   subscription: Subscription | null;
 }
 
 const EMPTY: RateLimitView = {
   fiveHour: null, weekly: null, updatedAt: null, fromClaude: false,
   fiveHourResetsAt: null, weeklyResetsAt: null, weekStartedAt: null,
-  limits: [], breakdown: [], extraUsageEnabled: null, subscription: null,
+  limits: [], breakdown: [], extraUsageEnabled: null, loginExpiredAt: null, subscription: null,
 };
 
 const num = (v: unknown) => (v == null || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
@@ -74,6 +76,11 @@ export function readingTime(row: Record<string, unknown> | undefined): number | 
   if (taken == null) return null;
   const checked = date((row.details as { checked_at?: unknown } | null | undefined)?.checked_at)?.getTime();
   return checked != null && checked > taken ? checked : taken;
+}
+
+/** details.login_error: the agent marks its last reading when Claude refuses its login. */
+export function loginExpiredAt(row: Record<string, unknown> | null | undefined): Date | null {
+  return date((row?.details as { login_error?: { at?: unknown } | null } | null | undefined)?.login_error?.at);
 }
 
 /**
@@ -148,6 +155,7 @@ export function rateLimitView(row: Record<string, unknown> | undefined, now = Da
     limits,
     breakdown: weekValid ? breakdown : [],
     extraUsageEnabled: details.extra_usage ? !!details.extra_usage.enabled : null,
+    loginExpiredAt: loginExpiredAt(row),
     subscription: parseSubscription(details),
   };
 }

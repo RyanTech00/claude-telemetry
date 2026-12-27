@@ -17,6 +17,7 @@ pub mod util;
 
 // Ports of the rest of the Python agent.
 pub mod alerts_check;
+pub mod chat;
 pub mod claude_settings;
 pub mod daemon;
 pub mod doctor;
@@ -25,6 +26,7 @@ pub mod hook_sync;
 pub mod limits_watch;
 pub mod mcp;
 pub mod migrate;
+pub mod own_key;
 pub mod plan_usage;
 pub mod service;
 pub mod setup;

@@ -3,7 +3,9 @@ import { fetchBlocks, type BlockRow } from "../lib/api";
 import { resetLabel } from "../lib/rateLimits";
 import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { useMachineFilter } from "../hooks/useMachineFilter";
+import { LimitBar, useWeeklyAdvice, WeeklyWarning } from "../components/WeeklyLimit";
 import { ModelBadge } from "../components/ModelBadge";
+import { activeBlockView } from "../lib/blocks";
 import { formatTokens, daysAgo, today } from "../lib/dateUtils";
 import { EmptyState } from "../components/EmptyState";
 import { EmptyTimeline } from "../components/illustrations/EmptyTimeline";
@@ -33,13 +35,16 @@ export function Blocks() {
   const [blocks, setBlocks] = useState<BlockRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState("7d");
-  // Claude's own reset time for the 5-hour session, when the agent has it. ccusage
-  // starts blocks on the hour, so its end can be off by up to an hour.
+  // Claude's own 5-hour session, when the agent has it: how much is used and when it resets.
   const { view: limitsView } = useLatestRateLimit(machineId);
   const sessionResetsAt = useMemo(() => {
     const r = limitsView?.fromClaude ? limitsView.fiveHourResetsAt : null;
     return r && r.getTime() > Date.now() ? r : null;
   }, [limitsView]);
+  const sessionPct = sessionResetsAt ? (limitsView?.fiveHour ?? null) : null;
+  const weeklyResetsAt = limitsView?.fromClaude ? limitsView.weeklyResetsAt : null;
+  const weeklyPct = limitsView?.weekly ?? null;
+  const advice = useWeeklyAdvice(limitsView);
   const dateRange = useMemo(() => rangeToDate(range), [range]);
 
   const machineNameMap = useMemo(() => {
@@ -63,13 +68,24 @@ export function Blocks() {
   const activeBlocks = blocks.filter((b) => b.is_active && !b.is_gap);
   const recentBlocks = blocks.filter((b) => !b.is_gap);
 
+  // The table opens on today's windows (and one from last night while it is
+  // still running). With none today, it opens on the last day that has any.
+  const [showOlder, setShowOlder] = useState(false);
+  const day = (iso: string) => new Date(iso).toDateString();
+  const now = new Date().toDateString();
+  const todays = recentBlocks.filter((b) => b.is_active || day(b.block_start) === now);
+  const newest = recentBlocks.reduce((a, b) => (b.block_start > a ? b.block_start : a), "");
+  const firstRows = todays.length > 0 ? todays : recentBlocks.filter((b) => day(b.block_start) === day(newest));
+  const olderCount = recentBlocks.length - firstRows.length;
+  const tableRows = showOlder ? recentBlocks : firstRows;
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-semibold">5-Hour Blocks</h2>
           <p className="text-xs text-slate-500">
-            Billing blocks from ccusage
+            Your Claude Code usage in the 5-hour windows Claude counts it in. A window opens with your first message.
           </p>
         </div>
         <div className="flex items-center gap-1 rounded-lg border border-white/[0.06] bg-white/[0.02] p-1">
@@ -96,78 +112,59 @@ export function Blocks() {
         </div>
       )}
 
-      {/* Active block cards */}
+      {/* How much of the limits is used: one of each for the whole account */}
+      {(sessionPct != null || weeklyPct != null) && (
+        <div className="grid gap-3 lg:grid-cols-2">
+          {sessionResetsAt && sessionPct != null && (
+            <LimitBar title="5-hour limit" percent={sessionPct} resetsAt={sessionResetsAt} note="As in the Claude app. All your computers and the app share it." />
+          )}
+          {weeklyResetsAt && weeklyPct != null && (
+            <LimitBar title="Weekly limit" percent={weeklyPct} resetsAt={weeklyResetsAt} note={advice?.level === "ok" ? advice.text : "All your computers and the app share it."} />
+          )}
+        </div>
+      )}
+      <WeeklyWarning advice={advice} />
+
+      {/* What each computer did in the current window */}
       {activeBlocks.length > 0 && (
         <div className="space-y-3">
           {activeBlocks.map((ab) => {
-            const elapsed = ab.duration_minutes;
-            const total = 300;
-            // Use Claude's reset time if it falls inside this block (same session window).
-            const blockEnd = Date.parse(ab.block_start) + total * 60_000;
-            const claudeEnd =
-              sessionResetsAt && Math.abs(sessionResetsAt.getTime() - blockEnd) <= 60 * 60_000 ? sessionResetsAt : null;
-            const remaining = claudeEnd
-              ? Math.max(0, Math.round((claudeEnd.getTime() - Date.now()) / 60_000))
-              : Math.max(0, total - elapsed);
-            const pct = Math.min(100, (elapsed / total) * 100);
-            const burnRate = elapsed > 0 ? ab.total_tokens / elapsed : 0;
-            const projectedTokens = burnRate * total;
-            const projectedCost = elapsed > 0 ? (ab.cost_usd / elapsed) * total : 0;
+            const v = activeBlockView(ab, sessionResetsAt);
             const name = machineNameMap.get(ab.machine_id) || ab.machine_id.slice(0, 8);
-
+            const stats = [
+              { label: "Used so far", value: `$${ab.cost_usd.toFixed(2)}`, sub: `${formatTokens(ab.total_tokens)} tokens` },
+              { label: "Pace", value: `${formatTokens(v.tokensPerMinute)}/min`, sub: "tokens, on average" },
+              { label: "By the end, at this pace", value: `$${v.projectedCost.toFixed(2)}`, sub: `${formatTokens(v.projectedTokens)} tokens` },
+              {
+                label: "Time left",
+                value: `${Math.floor(v.remainingMinutes / 60)}h ${v.remainingMinutes % 60}m`,
+                sub: `${v.fromClaude ? "Claude resets" : "about"} ${resetLabel(v.end)}`,
+              },
+            ];
             return (
               <div key={ab.id} className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-5">
-                <div className="flex items-center justify-between mb-3">
+                <div className="mb-3 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-semibold text-emerald-400">Active Block</h3>
+                    <h3 className="text-sm font-semibold text-emerald-400">Current window</h3>
                     <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">{name}</span>
                   </div>
-                  <span className="text-xs text-slate-400">
-                    Started {formatTime(ab.block_start)}
-                  </span>
+                  <span className="text-xs text-slate-400">Started {formatTime(v.start.toISOString())}</span>
                 </div>
-                <div className="space-y-3">
-                  <div className="grid grid-cols-4 gap-4 text-xs">
-                    <div>
-                      <p className="text-slate-500">Remaining</p>
-                      <p className="font-mono font-medium text-white">
-                        {Math.floor(remaining / 60)}h {remaining % 60}m
-                      </p>
-                      {claudeEnd && <p className="text-[10px] text-slate-500">Claude resets {resetLabel(claudeEnd)}</p>}
+                <div className="grid grid-cols-2 gap-4 text-xs sm:grid-cols-4">
+                  {stats.map((s) => (
+                    <div key={s.label}>
+                      <p className="text-slate-500">{s.label}</p>
+                      <p className="font-mono font-medium text-white">{s.value}</p>
+                      <p className="text-[10px] text-slate-500">{s.sub}</p>
                     </div>
-                    <div>
-                      <p className="text-slate-500">Burn Rate</p>
-                      <p className="font-mono font-medium text-white">
-                        {formatTokens(burnRate)}/min
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-500">Projected Cost</p>
-                      <p className="font-mono font-medium text-white">
-                        ${projectedCost.toFixed(2)}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-slate-500">Projected Tokens</p>
-                      <p className="font-mono font-medium text-white">
-                        {formatTokens(projectedTokens)}
-                      </p>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="h-3 rounded-full bg-white/[0.06]">
-                      <div
-                        className={`h-3 rounded-full transition-all ${
-                          pct > 80 ? "bg-rose-500" : pct > 50 ? "bg-amber-500" : "bg-emerald-500"
-                        }`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
-                    <p className="mt-1 text-[10px] text-slate-500">
-                      {elapsed}min / {total}min ({pct.toFixed(0)}%)
-                    </p>
-                  </div>
+                  ))}
                 </div>
+                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                  <div className="h-1.5 rounded-full bg-slate-500" style={{ width: `${v.elapsedPct}%` }} />
+                </div>
+                <p className="mt-1 text-[10px] text-slate-500">
+                  {Math.round(v.elapsedPct)}% of the 5 hours has passed. Costs are what this would be at API prices, not what you pay.
+                </p>
               </div>
             );
           })}
@@ -177,7 +174,8 @@ export function Blocks() {
       {/* Timeline visual */}
       {recentBlocks.length > 0 && (
         <div className="card p-4">
-          <h3 className="mb-3 text-sm font-medium">Timeline</h3>
+          <h3 className="text-sm font-medium">Recent windows</h3>
+          <p className="mb-3 text-xs text-slate-500">The longer the bar, the more that window would have cost at API prices. Newest first.</p>
           <div className="space-y-1">
             {recentBlocks.slice(0, 20).map((b) => {
               const maxCost = Math.max(...recentBlocks.map((x) => x.cost_usd), 1);
@@ -207,7 +205,12 @@ export function Blocks() {
 
       {/* Blocks table */}
       <div className="card overflow-hidden">
-        <div className="overflow-x-auto">
+        {recentBlocks.length > 0 && (
+          <h3 className="card-title px-3 pb-1 pt-4">
+            {showOlder ? `All windows, last ${range}` : todays.length > 0 ? "Today's windows" : "Last day with usage"}
+          </h3>
+        )}
+        <div id="blocks-table" className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-white/[0.06] text-slate-500">
@@ -221,7 +224,7 @@ export function Blocks() {
               </tr>
             </thead>
             <tbody>
-              {blocks.filter((b) => !b.is_gap).map((b) => (
+              {tableRows.map((b) => (
                 <tr
                   key={b.id}
                   className={`border-b border-white/[0.03] hover:bg-white/[0.02] ${
@@ -253,7 +256,21 @@ export function Blocks() {
           </table>
         </div>
 
-        {blocks.filter((b) => !b.is_gap).length === 0 && !loading && (
+        {olderCount > 0 && (
+          <button
+            onClick={() => setShowOlder((v) => !v)}
+            aria-expanded={showOlder}
+            aria-controls="blocks-table"
+            className="flex w-full items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-sky-400 transition-colors hover:bg-white/[0.03] hover:text-sky-300"
+          >
+            {showOlder ? "Show less" : `Show ${olderCount} earlier window${olderCount === 1 ? "" : "s"}`}
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform ${showOlder ? "rotate-180" : ""}`}>
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+        )}
+
+        {recentBlocks.length === 0 && !loading && (
           <EmptyState
             illustration={<EmptyTimeline />}
             title="No billing blocks yet"

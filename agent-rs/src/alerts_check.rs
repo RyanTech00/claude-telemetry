@@ -30,15 +30,9 @@ pub fn enabled(config: &Config) -> bool {
 }
 
 /// `https://host[:port]/api/agent-check` for a stored dashboard address, or
-/// None unless it is a bare https origin (no path, query or credentials).
+/// None unless it is a bare https origin (see `supabase::dashboard_origin`).
 pub fn endpoint(url: &str) -> Option<String> {
-    let rest = url.trim().trim_end_matches('/').strip_prefix("https://")?;
-    let bad =
-        |c: char| matches!(c, '/' | '?' | '#' | '@' | '\\') || c.is_whitespace() || c.is_control();
-    if rest.is_empty() || rest.chars().any(bad) {
-        return None;
-    }
-    Some(format!("https://{rest}/api/agent-check"))
+    crate::supabase::dashboard_origin(url).map(|o| format!("{o}/api/agent-check"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,8 +80,12 @@ impl AlertsCheck {
     }
 }
 
-/// The dashboard address stored in Supabase, if any.
-fn dashboard_url(config: &Config) -> Option<String> {
+/// The dashboard's address: from the config once the machine uses its own key,
+/// else the one stored in Supabase, if any.
+pub fn dashboard_url(config: &Config) -> Option<String> {
+    if !crate::supabase::has_service_key(config) {
+        return config.str("dashboard_url").map(str::to_string);
+    }
     let sb = Supabase::from_config(config).ok()?;
     let rows = sb
         .select(

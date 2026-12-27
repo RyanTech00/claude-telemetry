@@ -1,6 +1,9 @@
+import { isOwner } from "../../_shared/supabase";
+
 interface Env {
   SUPABASE_URL: string;
   SUPABASE_SERVICE_KEY: string;
+  ALLOWED_EMAILS?: string;
 }
 
 export const onRequestGet: PagesFunction<Env> = async (context) => {
@@ -33,8 +36,10 @@ export const onRequestGet: PagesFunction<Env> = async (context) => {
     );
   }
 
-  const user = await response.json();
-  return new Response(JSON.stringify(user), {
+  const user = (await response.json()) as { email?: unknown };
+  const email = typeof user.email === "string" ? user.email.toLowerCase() : null;
+  // For the page only, to hide what the routes refuse anyway.
+  return new Response(JSON.stringify({ ...user, is_owner: isOwner(context.env, email) }), {
     headers: { "Content-Type": "application/json" },
   });
 };

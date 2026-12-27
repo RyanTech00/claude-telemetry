@@ -9,11 +9,12 @@
  *   project_budget_<project>_<YYYY-MM>_<90|100>  once per project, month and level
  *   subscription_renews_<date>_<3d|1d>  once per renewal and reminder
  *   subscription_problem_<day>          once a day while it lasts
+ *   limits_stopped_<last reading>       once each time the readings stop
  *   release_<version>                   once per release
  */
 
 import type { RateLimitView } from "../../src/lib/rateLimits";
-import { nextRenewal, subscriptionProblem, untilLabel, type Subscription } from "../../src/lib/subscription";
+import { planRenewal, subscriptionProblem, untilLabel, type Subscription } from "../../src/lib/subscription";
 import { agoLabel, dateTimeLabel, dayIn, money, whenLabel, type Alert } from "./alertFormat";
 
 /**
@@ -78,6 +79,49 @@ export function limitAlerts(view: RateLimitView, tz: string, now = new Date()): 
   return alerts;
 }
 
+/** No reading for this long, with a machine that keeps syncing: something is wrong. */
+export const LIMITS_STALE_MS = 3 * 3_600_000;
+export const LIMITS_STOPPED_THREAD = "limits_stopped";
+export const LIMITS_BACK_TEXT = "Plan limits are being read again.";
+
+export interface LimitsStopped {
+  lastReading: Date;
+  /** The machines that can't read them (may be empty when the name isn't known). */
+  machines: string[];
+  /** The agent said so (0.5.2); otherwise it is only the likely reason. */
+  loginExpired: boolean;
+}
+
+/**
+ * The agents sync but no longer get the plan limits from Claude. Almost always
+ * the login Claude Code saved on that computer has expired or was signed out;
+ * the desktop app has its own login, so it keeps working and hides it.
+ */
+export function limitsStoppedAlert({ lastReading, machines, loginExpired }: LimitsStopped, tz: string, now = new Date()): Alert {
+  const where = machines.length === 1 ? `**${machines[0]}**` : machines.length ? "your computers" : "one of your computers";
+  return {
+    type: `limits_stopped_${lastReading.toISOString().slice(0, 16)}`,
+    level: "warning",
+    title: "Plan limits stopped updating",
+    text: loginExpired
+      ? `The Claude Code login saved on ${where} has expired, so the agent can't read your plan limits. ` +
+        "Run **claude auth login** in a terminal on that computer, with the account you use in the Claude app."
+      : `The agent on ${where} is running but can't read your plan limits from Claude. ` +
+        "Most likely the Claude Code login saved there has expired: run **claude auth login** in a terminal on that computer, " +
+        "with the account you use in the Claude app.",
+    fields: [
+      { name: "Last reading", value: `${dateTimeLabel(lastReading, tz)} (${agoLabel(lastReading, now)})` },
+      ...(machines.length ? [{ name: machines.length === 1 ? "Machine" : "Machines", value: machines.join(", ") }] : []),
+    ],
+    tip:
+      "Until then, alerts about your plan limits can't be sent." +
+      (loginExpired ? "" : " If it isn't the login, **cc-telemetry doctor** shows the reason."),
+    link: { path: "/limits", label: "Open Limits" },
+    mutable: true,
+    thread: LIMITS_STOPPED_THREAD,
+  };
+}
+
 export interface MonthSpend {
   project: string;
   cost: number;
@@ -121,7 +165,7 @@ export function budgetAlerts(spend: MonthSpend[], budgets: Record<string, number
 }
 
 /** Renewal reminders (3 days and 1 day before) and plan problems. */
-export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date()): Alert[] {
+export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date(), day: unknown = null): Alert[] {
   const plan = sub.plan ?? "Claude";
   const problem = subscriptionProblem(sub);
   if (problem) {
@@ -141,8 +185,10 @@ export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date
     }];
   }
 
-  if (sub.status !== "active" || !sub.startedAt) return [];
-  const renewal = nextRenewal(sub.startedAt, now);
+  const next = planRenewal(sub, day, now);
+  if (!next) return [];
+  const renewal = next.at;
+  const guess = next.estimated ? " (estimated)" : "";
   const hours = (renewal.getTime() - now.getTime()) / 3_600_000;
   if (hours > 72) return [];
   const which = hours <= 24 ? "1d" : "3d";
@@ -152,17 +198,17 @@ export function subscriptionAlerts(sub: Subscription, tz: string, now = new Date
     level: "info",
     title: `Your ${plan} plan renews ${untilLabel(renewal, now)}`,
     text:
-      `Your **${plan}** plan renews **${on}** (estimated). ` +
+      `Your **${plan}** plan renews **${on}**${guess}. ` +
       "If you don't want it to, cancel on claude.ai before then; the plan then ends that day.",
     fields: [
       { name: "Plan", value: plan },
-      { name: "Renews", value: `${on} (estimated)` },
+      { name: "Renews", value: `${on}${guess}` },
     ],
     link: { path: "https://claude.ai/settings/billing", label: "Manage on claude.ai" },
     mutable: true,
     // The day-before reminder replaces the 3-day one.
     thread: `subscription_renews_${renewal.toISOString().slice(0, 10)}`,
-    resolve: { at: renewal, text: `The renewal date has passed (${on}, estimated).` },
+    resolve: { at: renewal, text: `The renewal date has passed (${on}${next.estimated ? ", estimated" : ""}).` },
   }];
 }
 

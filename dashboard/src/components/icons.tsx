@@ -1,7 +1,7 @@
 // Small inline stroke icons (24x24 grid, currentColor) — no icon dependency.
 import type { SVGProps } from "react";
 
-type IconProps = SVGProps<SVGSVGElement> & { size?: number };
+export type IconProps = SVGProps<SVGSVGElement> & { size?: number };
 
 function Svg({ size = 16, children, ...rest }: IconProps & { children: React.ReactNode }) {
   return (
@@ -169,5 +169,39 @@ export const IconMail = (p: IconProps) => (
   <Svg {...p}>
     <rect x="3" y="5" width="18" height="14" rx="2" />
     <path d="m4 7 8 6 8-6" />
+  </Svg>
+);
+export const IconTrendDown = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 7l6 6 4-4 8 8M15 17h6v-6" />
+  </Svg>
+);
+export const IconSteady = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 12h17M15 7l5 5-5 5" />
+  </Svg>
+);
+export const IconAlert = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10.3 4 2.4 17.7A2 2 0 0 0 4.1 20.7h15.8a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0z" />
+    <path d="M12 9.5v4M12 17h.01" />
+  </Svg>
+);
+export const IconOver = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M9 9l6 6M15 9l-6 6" />
+  </Svg>
+);
+export const IconGauge = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M4.5 18a9 9 0 1 1 15 0M12 14l4-5" />
+    <circle cx="12" cy="14" r="1.2" />
+  </Svg>
+);
+export const IconKey = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="8" cy="15" r="4.5" />
+    <path d="m11.2 11.8 8.3-8.3M16 7l3 3M13.5 9.5l2 2" />
   </Svg>
 );

@@ -36,6 +36,7 @@ struct ClaudeState {
     five: f64,
     week: f64,
     last_status: Option<u16>,
+    refused: Option<f64>,
     boom: bool,
 }
 
@@ -86,6 +87,9 @@ impl Claude for FakeClaude {
     }
     fn last_status(&self) -> Option<u16> {
         self.s.lock().unwrap().last_status
+    }
+    fn login_refused_at(&self) -> Option<f64> {
+        self.s.lock().unwrap().refused
     }
     fn remember(&self, reading: &Value, stored_timestamp: Option<&str>, at: f64) {
         remember_at(&self.path, reading, stored_timestamp, Some(at))
@@ -184,6 +188,7 @@ fn world() -> World {
             five: 4.5,
             week: 0.2,
             last_status: None,
+            refused: None,
             boom: false,
         })),
     };
@@ -361,6 +366,68 @@ fn no_login_checks_rarely() {
 }
 
 #[test]
+fn a_refused_login_is_reported_once_and_cleared_by_the_next_reading() {
+    let mut x = world();
+    x.tick();
+    x.later();
+    let since = x.clock.t();
+    x.claude.set(|s| {
+        s.status = 0;
+        s.refused = Some(since);
+    });
+    for _ in 0..3 {
+        assert_eq!(x.tick(), "login_expired");
+        assert_eq!(x.wait(), FAST_S, "a new login is noticed soon");
+        x.later();
+    }
+    let rows = x.db.rows();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["details"]["login_error"]["at"], json!(iso(since)));
+    assert_eq!(
+        rows[0]["details"]["checked_at"],
+        json!(iso(T0)),
+        "still says when it was last right"
+    );
+    assert!(rows[0]["details"]["limits"].is_array(), "the rest is kept");
+    assert_eq!(x.db.0.lock().unwrap().updates.len(), 1, "written once");
+
+    x.claude.set(|s| {
+        s.status = 200;
+        s.refused = None;
+    });
+    assert_eq!(x.tick(), "unchanged");
+    assert!(x.db.rows()[0]["details"].get("login_error").is_none());
+}
+
+#[test]
+fn a_refused_login_is_reported_again_after_database_trouble() {
+    let mut x = world();
+    x.tick();
+    x.later();
+    x.claude.set(|s| {
+        s.status = 0;
+        s.refused = Some(T0);
+    });
+    x.db.0.lock().unwrap().fail = true;
+    assert_eq!(x.tick(), "error");
+    x.later();
+    x.db.0.lock().unwrap().fail = false;
+    assert_eq!(x.tick(), "login_expired");
+    assert!(x.db.rows()[0]["details"].get("login_error").is_some());
+}
+
+#[test]
+fn a_refused_login_with_nothing_stored_is_quiet() {
+    let mut x = world();
+    x.claude.set(|s| {
+        s.status = 0;
+        s.refused = Some(T0);
+    });
+    assert_eq!(x.tick(), "login_expired");
+    assert!(x.db.rows().is_empty());
+}
+
+#[test]
 fn reuses_a_reading_another_process_just_took() {
     let mut x = world();
     x.tick();
@@ -430,6 +497,7 @@ fn a_missing_client_is_an_error() {
             five: 1.0,
             week: 2.0,
             last_status: None,
+            refused: None,
             boom: false,
         })),
     };

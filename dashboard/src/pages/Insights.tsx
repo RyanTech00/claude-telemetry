@@ -4,85 +4,71 @@ import { useAlertThresholds } from "../hooks/useAlertThresholds";
 import { usePreferences } from "../hooks/usePreferences";
 import { useMachineFilter } from "../hooks/useMachineFilter";
 import { EmptyState } from "../components/EmptyState";
+import {
+  IconAlert, IconBulb, IconDollar, IconGauge, IconMonitor, IconOver, IconPiggy, IconTrendDown,
+  type IconProps,
+} from "../components/icons";
 import { EmptyInsights } from "../components/illustrations/EmptyInsights";
 import { useLatestRateLimit } from "../hooks/useLatestRateLimit";
 import { fetchTrends, fetchComparePeriods, type TrendsData, type ComparePeriodsData } from "../lib/api";
-import { daysAgo, today, formatTokens } from "../lib/dateUtils";
-import { calculateUsagePace } from "../lib/burnRate";
+import { daysAgo, today } from "../lib/dateUtils";
+import { weeklyPace } from "../lib/rateLimits";
+import { InsightsChat } from "../components/InsightsChat";
+import { useWeeklyAdvice } from "../components/WeeklyLimit";
 import {
-  AreaChart, Area, BarChart, Bar, XAxis, YAxis, CartesianGrid,
+  AreaChart, Area, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, ReferenceDot, ReferenceLine,
 } from "recharts";
 
-// --- Insight card (existing) ---
+// --- Recommendations: one line each, the most urgent first ---
 
 interface InsightCardProps {
-  icon: string;
+  icon: (p: IconProps) => JSX.Element;
   title: string;
   text: string;
   color: "amber" | "rose" | "sky" | "emerald" | "violet";
 }
 
-function InsightCard({ icon, title, text, color }: InsightCardProps) {
-  const colorMap = {
-    amber: "border-amber-500/20 bg-amber-500/5 text-amber-400",
-    rose: "border-rose-500/20 bg-rose-500/5 text-rose-400",
-    sky: "border-sky-500/20 bg-sky-500/5 text-sky-400",
-    emerald: "border-emerald-500/20 bg-emerald-500/5 text-emerald-400",
-    violet: "border-violet-500/20 bg-violet-500/5 text-violet-400",
-  };
+const TONE: Record<InsightCardProps["color"], string> = {
+  rose: "text-rose-400", amber: "text-amber-400", sky: "text-sky-400", violet: "text-violet-400", emerald: "text-emerald-400",
+};
+const URGENCY: InsightCardProps["color"][] = ["rose", "amber", "sky", "violet", "emerald"];
+
+function Recommendations({ items }: { items: InsightCardProps[] }) {
+  const sorted = [...items].sort((a, b) => URGENCY.indexOf(a.color) - URGENCY.indexOf(b.color));
   return (
-    <div className={`rounded-xl border p-4 ${colorMap[color]}`}>
-      <div className="flex items-center gap-2 mb-2">
-        <span className="text-lg">{icon}</span>
-        <h3 className="text-sm font-medium">{title}</h3>
-      </div>
-      <p className="text-xs text-slate-400 leading-relaxed">{text}</p>
+    <div className="card flex flex-col p-4 lg:max-h-[330px]">
+      <h3 className="mb-2 text-sm font-medium">Worth knowing</h3>
+      {sorted.length === 0 && <p className="text-xs text-slate-500">Nothing needs your attention.</p>}
+      <ul className="-mr-2 min-h-0 divide-y divide-white/[0.04] overflow-y-auto pr-2">
+        {sorted.map(({ icon: Icon, title, text, color }, i) => (
+          <li key={i} className="flex gap-3 py-2.5">
+            <Icon size={16} className={`mt-0.5 shrink-0 ${TONE[color]}`} />
+            <div className="min-w-0">
+              <p className={`text-xs font-medium ${TONE[color]}`}>{title}</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">{text}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
-// --- Trend Card ---
+// --- The four numbers at the top ---
 
-function TrendCard({ trends }: { trends: TrendsData }) {
-  if (trends.error) return null;
-
-  const dirColor = trends.direction === "up" ? "text-rose-400" : trends.direction === "down" ? "text-emerald-400" : "text-slate-400";
-  const dirBg = trends.direction === "up" ? "border-rose-500/20 bg-rose-500/5" : trends.direction === "down" ? "border-emerald-500/20 bg-emerald-500/5" : "border-white/[0.06] bg-white/[0.02]";
-  const dirLabel = trends.direction === "up" ? "Trending Up" : trends.direction === "down" ? "Trending Down" : "Stable";
-  const arrow = trends.direction === "up" ? "\u2191" : trends.direction === "down" ? "\u2193" : "\u2192";
-
+function Tile({ label, value, sub, tone = "text-slate-500" }: { label: string; value: string; sub: string; tone?: string }) {
   return (
-    <div className={`rounded-xl border p-5 ${dirBg}`}>
-      <div className="flex items-center justify-between mb-3">
-        <div>
-          <h3 className={`text-sm font-semibold ${dirColor}`}>{arrow} {dirLabel}</h3>
-          <p className="text-[10px] text-slate-500 mt-0.5">Last {trends.days} days</p>
-        </div>
-        <div className="text-right">
-          <p className="text-lg font-bold font-mono">${trends.avg.toFixed(2)}<span className="text-xs text-slate-500">/day</span></p>
-          <p className="text-[10px] text-slate-500">{trends.slope >= 0 ? "+" : ""}{trends.slope.toFixed(4)} $/day</p>
-        </div>
-      </div>
-      <div className="grid grid-cols-3 gap-4 text-xs">
-        <div>
-          <p className="text-slate-500">First half avg</p>
-          <p className="font-mono font-medium">${trends.first_half_avg.toFixed(2)}/day</p>
-        </div>
-        <div>
-          <p className="text-slate-500">Second half avg</p>
-          <p className="font-mono font-medium">${trends.second_half_avg.toFixed(2)}/day</p>
-        </div>
-        <div>
-          <p className="text-slate-500">Change</p>
-          <p className={`font-mono font-medium ${trends.half_change_pct > 0 ? "text-rose-400" : trends.half_change_pct < 0 ? "text-emerald-400" : ""}`}>
-            {trends.half_change_pct > 0 ? "+" : ""}{trends.half_change_pct.toFixed(1)}%
-          </p>
-        </div>
-      </div>
+    <div className="card px-4 py-3">
+      <p className="text-[11px] text-slate-500">{label}</p>
+      <p className="mt-1 font-mono text-xl font-semibold tabular-nums text-white">{value}</p>
+      <p className={`mt-0.5 text-[11px] ${tone}`}>{sub}</p>
     </div>
   );
 }
+
+const signed = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(0)}%`;
+const upIsBad = (n: number) => (n > 10 ? "text-rose-400" : n < -10 ? "text-emerald-400" : "text-slate-500");
 
 // --- Cost Chart with anomalies + forecast ---
 
@@ -111,8 +97,8 @@ function CostChartWithForecast({ trends }: { trends: TrendsData }) {
 
   return (
     <div className="card p-4">
-      <h3 className="mb-4 text-sm font-medium">Daily Cost + Forecast</h3>
-      <ResponsiveContainer width="100%" height={260}>
+      <h3 className="mb-3 text-sm font-medium">Daily cost and forecast</h3>
+      <ResponsiveContainer width="100%" height={225}>
         <AreaChart data={chartData} margin={{ top: 5, right: 5, left: -20, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" />
           <XAxis dataKey="date" tick={{ fontSize: 10, fill: "#94a3b8" }} />
@@ -138,151 +124,65 @@ function CostChartWithForecast({ trends }: { trends: TrendsData }) {
   );
 }
 
-// --- Week-over-Week comparison ---
+// --- Bottom row ---
 
-function WeekComparisonCard({ comparison }: { comparison: ComparePeriodsData }) {
-  const a = comparison.period_a;
-  const b = comparison.period_b;
-  const costPct = comparison.cost_change_pct;
-  const costColor = costPct > 10 ? "text-rose-400" : costPct < -10 ? "text-emerald-400" : "text-slate-300";
-
+function Movers({ comparison }: { comparison: ComparePeriodsData }) {
   return (
     <div className="card p-4">
-      <h3 className="mb-3 text-sm font-medium">Week-over-Week</h3>
-      <div className="grid grid-cols-3 gap-4 text-xs">
-        <div />
-        <div className="text-center">
-          <p className="text-slate-500">{a.label}</p>
-          <p className="text-lg font-bold font-mono">${a.cost.toFixed(2)}</p>
-          <p className="text-[10px] text-slate-500">{formatTokens(a.tokens)} tokens</p>
+      <h3 className="text-sm font-medium">What changed this week</h3>
+      <p className="mb-2 text-[11px] text-slate-500">Projects, against last week</p>
+      {comparison.movers.length === 0 && <p className="text-xs text-slate-500">No usage in either week yet.</p>}
+      {comparison.movers.slice(0, 5).map((m) => (
+        <div key={m.project} className="flex items-center justify-between gap-3 py-1 text-xs">
+          <span className="min-w-0 truncate text-slate-300" title={m.project}>{m.project}</span>
+          <span className={`shrink-0 font-mono tabular-nums ${m.diff > 0 ? "text-rose-400" : "text-emerald-400"}`}>
+            {m.diff > 0 ? "+" : "-"}${Math.abs(m.diff).toFixed(2)}
+          </span>
         </div>
-        <div className="text-center">
-          <p className="text-slate-500">{b.label}</p>
-          <p className="text-lg font-bold font-mono">${b.cost.toFixed(2)}</p>
-          <p className="text-[10px] text-slate-500">{formatTokens(b.tokens)} tokens</p>
-        </div>
-      </div>
-      <div className="mt-3 text-center">
-        <span className={`text-sm font-semibold font-mono ${costColor}`}>
-          {costPct > 0 ? "+" : ""}{costPct.toFixed(1)}%
-        </span>
-        <span className="text-xs text-slate-500 ml-1">cost change</span>
-      </div>
-      {comparison.movers.length > 0 && (
-        <div className="mt-3 border-t border-white/[0.06] pt-3">
-          <p className="text-[10px] text-slate-500 mb-1.5">Top movers</p>
-          {comparison.movers.slice(0, 3).map((m) => (
-            <div key={m.project} className="flex items-center justify-between text-xs py-0.5">
-              <span className="truncate max-w-[150px]">{m.project}</span>
-              <span className={`font-mono ${m.diff > 0 ? "text-rose-400" : "text-emerald-400"}`}>
-                {m.diff > 0 ? "+" : ""}${m.diff.toFixed(2)}
-              </span>
-            </div>
-          ))}
-        </div>
-      )}
+      ))}
     </div>
   );
 }
 
-// --- Forecast Card ---
-
-function ForecastCard({ trends }: { trends: TrendsData }) {
-  if (trends.error) return null;
-
+function Weeks({ weeks }: { weeks: Array<{ week_start: string; week_cost: number }> }) {
+  const shown = weeks.slice(0, 5);
+  const max = Math.max(...shown.map((w) => w.week_cost), 1);
   return (
-    <div className="rounded-xl border border-violet-500/20 bg-violet-500/5 p-4">
-      <h3 className="text-sm font-medium text-violet-400 mb-3">7-Day Forecast</h3>
-      <div className="grid grid-cols-3 gap-4 text-xs">
-        <div>
-          <p className="text-slate-500">Predicted</p>
-          <p className="text-lg font-bold font-mono text-white">${trends.forecast_total.toFixed(2)}</p>
+    <div className="card p-4">
+      <h3 className="text-sm font-medium">Cost per week</h3>
+      <p className="mb-2 text-[11px] text-slate-500">At API prices, by the day the week starts</p>
+      {shown.map((w) => (
+        <div key={w.week_start} className="flex items-center gap-3 py-1">
+          <span className="w-10 shrink-0 font-mono text-[11px] text-slate-500">{w.week_start.slice(5)}</span>
+          <div className="h-2.5 flex-1 rounded-full bg-white/[0.04]">
+            <div className="h-2.5 rounded-full bg-sky-500" style={{ width: `${(w.week_cost / max) * 100}%` }} />
+          </div>
+          <span className="w-14 shrink-0 text-right font-mono text-xs tabular-nums">${w.week_cost.toFixed(0)}</span>
         </div>
-        <div>
-          <p className="text-slate-500">Low</p>
-          <p className="font-mono font-medium text-emerald-400">${trends.forecast_low.toFixed(2)}</p>
-        </div>
-        <div>
-          <p className="text-slate-500">High</p>
-          <p className="font-mono font-medium text-rose-400">${trends.forecast_high.toFixed(2)}</p>
-        </div>
-      </div>
-      <div className="mt-3">
-        <ResponsiveContainer width="100%" height={60}>
-          <BarChart data={trends.forecast} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-            <Bar dataKey="predicted" fill="#8b5cf6" radius={[2, 2, 0, 0]} />
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
-      <p className="mt-1 text-[10px] text-slate-500">
-        ${(trends.forecast_total / 7).toFixed(2)}/day avg | Based on {trends.days}-day trend
-      </p>
+      ))}
     </div>
   );
 }
 
-// --- Anomalies Table ---
-
-function AnomaliesTable({ trends }: { trends: TrendsData }) {
-  const anomalies = trends.daily_data?.filter((d) => d.is_anomaly) || [];
-  if (anomalies.length === 0) return null;
-
+function Anomalies({ trends }: { trends: TrendsData }) {
+  const days = (trends.daily_data ?? []).filter((d) => d.is_anomaly).reverse();
   return (
     <div className="card p-4">
-      <h3 className="mb-3 text-sm font-medium">Anomalies Detected</h3>
-      <table className="w-full text-xs">
-        <thead>
-          <tr className="border-b border-white/[0.06] text-slate-500">
-            <th className="pb-2 text-left font-medium">Date</th>
-            <th className="pb-2 text-right font-medium">Cost</th>
-            <th className="pb-2 text-right font-medium">vs Avg</th>
-            <th className="pb-2 text-right font-medium">Z-score</th>
-          </tr>
-        </thead>
-        <tbody>
-          {anomalies.map((a) => {
-            const diff = a.cost - trends.avg;
-            return (
-              <tr key={a.date} className="border-b border-white/[0.03]">
-                <td className="py-1.5 font-mono">{a.date}</td>
-                <td className="py-1.5 text-right font-mono font-medium">${a.cost.toFixed(2)}</td>
-                <td className={`py-1.5 text-right font-mono ${diff > 0 ? "text-rose-400" : "text-emerald-400"}`}>
-                  {diff > 0 ? "+" : ""}${diff.toFixed(2)}
-                </td>
-                <td className="py-1.5 text-right font-mono text-rose-400">{a.z_score > 0 ? "+" : ""}{a.z_score}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-// --- MCP hint footer ---
-
-function McpHint() {
-  const [copied, setCopied] = useState<string | null>(null);
-  const examples = [
-    "How much did I spend this week vs last week?",
-    "Any anomalies in my spending this month?",
-    "What's my cost forecast for the next 7 days?",
-  ];
-
-  return (
-    <div className="card p-4">
-      <p className="text-xs text-slate-400 mb-2">Want deeper analysis? Ask Claude in Claude Code:</p>
-      <div className="space-y-1">
-        {examples.map((ex) => (
-          <button
-            key={ex}
-            onClick={() => { navigator.clipboard.writeText(ex); setCopied(ex); setTimeout(() => setCopied(null), 1500); }}
-            className="block w-full text-left rounded px-2 py-1 text-[11px] font-mono text-sky-400 hover:bg-white/[0.04] transition-colors"
-          >
-            "{ex}" {copied === ex && <span className="text-emerald-400 ml-1">copied!</span>}
-          </button>
-        ))}
-      </div>
+      <h3 className="text-sm font-medium">Unusual days</h3>
+      <p className="mb-2 text-[11px] text-slate-500">Far from your average of ${trends.avg.toFixed(2)} a day</p>
+      {days.length === 0 && <p className="text-xs text-slate-500">None in the last {trends.days} days.</p>}
+      {days.slice(0, 5).map((a) => {
+        const diff = a.cost - trends.avg;
+        return (
+          <div key={a.date} className="flex items-center justify-between gap-3 py-1 text-xs">
+            <span className="font-mono text-slate-400">{a.date}</span>
+            <span className="font-mono tabular-nums">
+              ${a.cost.toFixed(2)}
+              <span className={`ml-2 ${diff > 0 ? "text-rose-400" : "text-emerald-400"}`}>{diff > 0 ? "+" : "-"}${Math.abs(diff).toFixed(2)}</span>
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -297,6 +197,7 @@ export function Insights() {
   const { machineId } = useMachineFilter();
 
   const { view: rateLimits } = useLatestRateLimit(machineId);
+  const advice = useWeeklyAdvice(rateLimits);
   const [trends, setTrends] = useState<TrendsData | null>(null);
   const [comparison, setComparison] = useState<ComparePeriodsData | null>(null);
   const [trendDays, setTrendDays] = useState(30);
@@ -323,36 +224,30 @@ export function Insights() {
     const savings = apiEquiv - prefs.plan_cost;
     const savingsPct = apiEquiv > 0 ? (savings / apiEquiv) * 100 : 0;
     if (savingsPct > 50) {
-      insights.push({ icon: "\uD83D\uDCB0", title: "Great Plan Value", text: `Saving ${savingsPct.toFixed(0)}% vs API pricing ($${apiEquiv.toFixed(0)} API equiv vs $${prefs.plan_cost}/mo plan).`, color: "emerald" });
+      insights.push({ icon: IconPiggy, title: "Great Plan Value", text: `Saving ${savingsPct.toFixed(0)}% vs API pricing ($${apiEquiv.toFixed(0)} API equiv vs $${prefs.plan_cost}/mo plan).`, color: "emerald" });
     } else if (savingsPct > 20) {
-      insights.push({ icon: "\uD83D\uDCCA", title: "Decent Plan Value", text: `Saving ${savingsPct.toFixed(0)}% vs API pricing. Your plan is paying off.`, color: "sky" });
+      insights.push({ icon: IconPiggy, title: "Decent Plan Value", text: `Saving ${savingsPct.toFixed(0)}% vs API pricing. Your plan is paying off.`, color: "sky" });
     } else if (savings > 0) {
-      insights.push({ icon: "\uD83D\uDCA1", title: "Low Plan Utilization", text: `Only saving ${savingsPct.toFixed(0)}% vs API. Consider if your plan tier matches your usage.`, color: "amber" });
+      insights.push({ icon: IconBulb, title: "Low Plan Utilization", text: `Only saving ${savingsPct.toFixed(0)}% vs API. Consider if your plan tier matches your usage.`, color: "amber" });
     } else {
-      insights.push({ icon: "\uD83D\uDCC9", title: "Under Plan Cost", text: `API equivalent ($${apiEquiv.toFixed(0)}/mo) is less than your plan ($${prefs.plan_cost}/mo). Consider downgrading.`, color: "rose" });
+      insights.push({ icon: IconTrendDown, title: "Under Plan Cost", text: `API equivalent ($${apiEquiv.toFixed(0)}/mo) is less than your plan ($${prefs.plan_cost}/mo). Consider downgrading.`, color: "rose" });
     }
   }
 
   if (rateLimits) {
     if (rateLimits.fiveHour != null && rateLimits.fiveHour > 70) {
-      insights.push({ icon: "\u26A0\uFE0F", title: "5-Hour Limit Warning", text: `5-hour rate limit at ${rateLimits.fiveHour.toFixed(0)}%. Consider switching to Sonnet for routine tasks.`, color: rateLimits.fiveHour > 90 ? "rose" : "amber" });
-    }
-    if (rateLimits.weekly != null && rateLimits.weekly > 80) {
-      insights.push({ icon: "\uD83D\uDEA8", title: "Weekly Limit Critical", text: `Weekly rate limit at ${rateLimits.weekly.toFixed(0)}%. Reduce Opus usage to avoid throttling.`, color: "rose" });
+      insights.push({ icon: IconGauge, title: "5-Hour Limit Warning", text: `5-hour rate limit at ${rateLimits.fiveHour.toFixed(0)}%. Consider switching to Sonnet for routine tasks.`, color: rateLimits.fiveHour > 90 ? "rose" : "amber" });
     }
   } else {
-    insights.push({ icon: "\uD83D\uDCA1", title: "Enable Rate Limit Tracking", text: "Run cc-telemetry setup-statusline to enable 5-hour and weekly rate limit monitoring.", color: "sky" });
+    insights.push({ icon: IconBulb, title: "Enable Rate Limit Tracking", text: "Run cc-telemetry setup-statusline to enable 5-hour and weekly rate limit monitoring.", color: "sky" });
+  }
+
+  if (advice && advice.level !== "ok") {
+    insights.push({ icon: IconAlert, title: advice.title, text: [advice.text, ...advice.tips.slice(0, 1)].join(" "), color: advice.level === "over" ? "rose" : "amber" });
   }
 
   for (const alert of thresholdAlerts) {
-    insights.push({ icon: "\u26A0\uFE0F", title: alert.type === "daily" ? "Daily Cost Alert" : "Weekly Cost Alert", text: alert.message, color: "rose" });
-  }
-
-  const pace = calculateUsagePace(summary);
-  if (pace) {
-    const trendIcon = pace.trend === "increasing" ? "\uD83D\uDCC8" : pace.trend === "decreasing" ? "\uD83D\uDCC9" : "\uD83D\uDCCA";
-    const trendLabel = pace.trend === "increasing" ? `up ${pace.trendPct.toFixed(0)}%` : pace.trend === "decreasing" ? `down ${Math.abs(pace.trendPct).toFixed(0)}%` : "steady";
-    insights.push({ icon: trendIcon, title: "Usage Pace", text: `$${pace.avgDailyCost.toFixed(2)}/day avg | ~${formatTokens(pace.avgDailyTokens)} tokens/day | Projected: $${pace.projectedWeeklyCost.toFixed(0)}/week | Trend: ${trendLabel}`, color: pace.trend === "increasing" ? "amber" : pace.trend === "decreasing" ? "emerald" : "sky" });
+    insights.push({ icon: IconDollar, title: alert.type === "daily" ? "Daily Cost Alert" : "Weekly Cost Alert", text: alert.message, color: "rose" });
   }
 
   if (prefs.project_budgets && Object.keys(prefs.project_budgets).length > 0) {
@@ -361,9 +256,9 @@ export function Insights() {
       if (!budget) continue;
       const pct = (proj.total_cost / budget) * 100;
       if (pct > 100) {
-        insights.push({ icon: "\u274C", title: "Over Budget", text: `${proj.project} over budget by $${(proj.total_cost - budget).toFixed(2)} ($${proj.total_cost.toFixed(2)}/$${budget})`, color: "rose" });
+        insights.push({ icon: IconOver, title: "Over Budget", text: `${proj.project} over budget by $${(proj.total_cost - budget).toFixed(2)} ($${proj.total_cost.toFixed(2)}/$${budget})`, color: "rose" });
       } else if (pct > 90) {
-        insights.push({ icon: "\uD83D\uDEA8", title: "Budget Warning", text: `${proj.project} at ${pct.toFixed(0)}% of monthly budget ($${proj.total_cost.toFixed(2)}/$${budget})`, color: "amber" });
+        insights.push({ icon: IconAlert, title: "Budget Warning", text: `${proj.project} at ${pct.toFixed(0)}% of monthly budget ($${proj.total_cost.toFixed(2)}/$${budget})`, color: "amber" });
       }
     }
   }
@@ -374,7 +269,7 @@ export function Insights() {
   const activeDays14 = summary.length;
   if (opusPct > 70 && activeDays14 > 0) {
     const weeklySavings = (opusCost / activeDays14) * 7 * 0.5 * 0.8;
-    insights.push({ icon: "\uD83D\uDCA1", title: "Model Optimization", text: `Opus accounts for ${opusPct.toFixed(0)}% of costs. Use /model sonnet for routine tasks. Est. savings: $${weeklySavings.toFixed(2)}/week.`, color: "amber" });
+    insights.push({ icon: IconBulb, title: "Model Optimization", text: `Opus accounts for ${opusPct.toFixed(0)}% of costs. Use /model sonnet for routine tasks. Est. savings: $${weeklySavings.toFixed(2)}/week.`, color: "amber" });
   }
 
   if (machines.length > 1) {
@@ -382,11 +277,14 @@ export function Insights() {
     const top = sorted[0];
     const active = machines.filter((m) => m.days_active > 0);
     const daily = active.reduce((s, m) => s + m.total_cost / Math.max(1, m.days_active), 0);
-    insights.push({ icon: "\uD83D\uDDA5\uFE0F", title: "Cross-Machine Usage", text: `$${daily.toFixed(2)}/day across ${active.length} machines. Top: "${top.machine_name}" ($${top.total_cost.toFixed(2)}).`, color: "sky" });
+    insights.push({ icon: IconMonitor, title: "Cross-Machine Usage", text: `$${daily.toFixed(2)}/day across ${active.length} machines. Top: "${top.machine_name}" ($${top.total_cost.toFixed(2)}).`, color: "sky" });
   }
 
+  const good = trends && !trends.error ? trends : null;
+  const weekly = rateLimits ? weeklyPace(rateLimits) : null;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-xl font-semibold">Insights</h2>
@@ -412,49 +310,26 @@ export function Insights() {
         </div>
       )}
 
-      {/* Trend Card */}
-      {trends && !trends.error && <TrendCard trends={trends} />}
+      <InsightsChat />
 
-      {/* Cost Chart with anomalies + forecast line */}
-      {trends && !trends.error && <CostChartWithForecast trends={trends} />}
-
-      {/* Week-over-Week + Forecast side by side */}
-      {(comparison || (trends && !trends.error)) && (
-        <div className="grid gap-4 md:grid-cols-2">
-          {comparison && <WeekComparisonCard comparison={comparison} />}
-          {trends && !trends.error && <ForecastCard trends={trends} />}
+      {(good || comparison) && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {good && <Tile label={`Average a day, last ${good.days} days`} value={`$${good.avg.toFixed(2)}`} sub={good.direction === "stable" ? "Steady" : `${good.direction === "up" ? "Going up" : "Going down"}: ${signed(good.half_change_pct)} in the second half`} tone={good.direction === "up" ? "text-rose-400" : good.direction === "down" ? "text-emerald-400" : undefined} />}
+          {comparison && <Tile label="This week" value={`$${comparison.period_b.cost.toFixed(2)}`} sub={`${signed(comparison.cost_change_pct)} against last week ($${comparison.period_a.cost.toFixed(0)})`} tone={upIsBad(comparison.cost_change_pct)} />}
+          {good && <Tile label="Next 7 days, expected" value={`$${good.forecast_total.toFixed(2)}`} sub={`Between $${good.forecast_low.toFixed(0)} and $${good.forecast_high.toFixed(0)}`} />}
+          {rateLimits?.weekly != null && <Tile label="Weekly limit used" value={`${Math.round(rateLimits.weekly)}%`} sub={weekly ? `About ${Math.round(weekly.projected)}% by the reset, at this pace` : "Of your Claude plan"} tone={weekly && weekly.projected >= 100 ? "text-rose-400" : weekly && weekly.projected >= 90 ? "text-amber-400" : undefined} />}
         </div>
       )}
 
-      {/* Anomalies table */}
-      {trends && <AnomaliesTable trends={trends} />}
+      <div className="grid gap-4 lg:grid-cols-3">
+        {good && <div className="min-w-0 lg:col-span-2"><CostChartWithForecast trends={good} /></div>}
+        {!loading && <Recommendations items={insights} />}
+      </div>
 
-      {/* Rate limit progress bars */}
-      {weeklyRates.length > 0 && (
-        <div className="card p-4">
-          <h3 className="mb-2 text-sm font-medium">Weekly Rate Estimate</h3>
-          <div className="space-y-2">
-            {weeklyRates.slice(0, 4).map((w) => (
-              <div key={w.week_start} className="flex items-center gap-3">
-                <span className="w-20 text-xs font-mono text-slate-500">{w.week_start.slice(5)}</span>
-                <div className="flex-1 h-3 rounded-full bg-white/[0.04]">
-                  <div
-                    className={`h-3 rounded-full ${w.week_cost > 150 ? "bg-rose-500" : w.week_cost > 100 ? "bg-amber-500" : "bg-sky-500"}`}
-                    style={{ width: `${Math.min(100, (w.week_cost / 200) * 100)}%` }}
-                  />
-                </div>
-                <span className="w-16 text-right text-xs font-mono">${w.week_cost.toFixed(0)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Insight cards */}
-      <div className="grid gap-4 md:grid-cols-2">
-        {insights.map((insight, i) => (
-          <InsightCard key={i} {...insight} />
-        ))}
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        {comparison && <Movers comparison={comparison} />}
+        {weeklyRates.length > 0 && <Weeks weeks={weeklyRates} />}
+        {good && <Anomalies trends={good} />}
       </div>
 
       {insights.length === 0 && !loading && !trends && (
@@ -465,8 +340,6 @@ export function Insights() {
         />
       )}
 
-      {/* MCP hint */}
-      <McpHint />
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { createAccount, isAllowed } from "../../_shared/allowedEmails";
 import { allowedEmails } from "../../_shared/supabase";
 
 interface Env {
@@ -19,21 +20,20 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
   const email = body.email.trim().toLowerCase();
 
   // Only allowed emails get a link (and a Supabase account). No list: nobody.
-  const allowed = allowedEmails(context.env);
-  if (allowed.length === 0) {
+  if (allowedEmails(context.env).length === 0) {
     return new Response(
       JSON.stringify({ error: "This dashboard has no ALLOWED_EMAILS set yet (see the README)." }),
       { status: 503, headers: { "Content-Type": "application/json" } },
     );
   }
-  if (!allowed.includes(email)) {
+  if (!(await isAllowed(context.env, email))) {
     return new Response(
       JSON.stringify({ error: "Unauthorized email" }),
       { status: 403, headers: { "Content-Type": "application/json" } },
     );
   }
 
-  const response = await fetch(
+  const send = () => fetch(
     `${context.env.SUPABASE_URL}/auth/v1/magiclink`,
     {
       method: "POST",
@@ -51,6 +51,10 @@ export const onRequestPost: PagesFunction<Env> = async (context) => {
       }),
     },
   );
+
+  let response = await send();
+  // Sign-ups are off in Supabase, so a first sign-in needs its account made.
+  if (!response.ok && response.status !== 429 && (await createAccount(context.env, email))) response = await send();
 
   if (!response.ok) {
     return new Response(

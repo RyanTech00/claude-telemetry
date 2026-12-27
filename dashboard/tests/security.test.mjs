@@ -18,6 +18,7 @@ const load = async (name, path) => {
 };
 const mw = await load("middleware", "functions/_middleware.ts");
 const cron = await load("cron", "functions/api/cron-check-notifications.ts");
+const emails = await load("emails", "functions/api/allowed-emails.ts");
 const login = await load("login", "functions/api/auth/login.ts");
 const tgAuth = await load("tgAuth", "functions/api/auth/telegram.ts");
 const agentCfg = await load("agentCfg", "functions/api/generate-agent-config.ts");
@@ -117,6 +118,66 @@ ok("delete-machine needs a UUID", (await del.onRequestDelete({ request: new Requ
 // --- auth callback: never forwards tokens from the query string
 const cb = await callback.onRequestGet({ request: new Request(ORIGIN + "/api/auth/callback?access_token=abc&code=def") });
 ok("auth callback redirects home without the query", cb.status === 302 && cb.headers.get("Location") === ORIGIN + "/");
+
+// --- emails added in Settings
+{
+  const plainFetch = globalThis.fetch;
+  const rows = new Map(), accounts = new Set(["owner@example.com"]);
+  let prefs = { telegram: { bot_token: "t" }, notifications: { webhook_enabled: true, time_zone: "UTC" } }, dbDown = false;
+  USERS["tok-friend"] = "friend@example.com";
+  globalThis.fetch = async (input, init = {}) => {
+    const url = new URL(String(input)), method = init.method || "GET";
+    if (url.pathname === "/rest/v1/app_settings") {
+      calls.push({ url: String(input), method });
+      if (dbDown) return json({}, 500);
+      if (method === "POST") { const b = JSON.parse(init.body); rows.set(b.key, b); return new Response(null, { status: 201 }); }
+      const k = url.searchParams.get("key");
+      const hit = [...rows.values()].filter((r) => (k.startsWith("eq.") ? r.key === k.slice(3) : r.key.startsWith(k.slice(5, -1))));
+      if (method === "DELETE") hit.forEach((r) => rows.delete(r.key));
+      return json(hit);
+    }
+    if (url.pathname === "/auth/v1/admin/users") {
+      if (method === "POST") { const e = JSON.parse(init.body).email; if (accounts.has(e)) return json({}, 422); accounts.add(e); return json({ id: e }); }
+      return json({ users: [...accounts].map((e) => ({ id: "id-" + e, email: e })) });
+    }
+    if (url.pathname === "/rest/v1/user_preferences") {
+      if (method === "PATCH") { prefs = { ...prefs, ...JSON.parse(init.body) }; return new Response(null, { status: 204 }); }
+      return json([prefs]);
+    }
+    // Sign-ups are off: no link for an email without an account.
+    if (url.pathname === "/auth/v1/magiclink") return json({}, accounts.has(JSON.parse(init.body).email) ? 200 : 422);
+    return plainFetch(input, init);
+  };
+  const change = async (token, action, email) => {
+    calls = [];
+    const r = await emails.onRequestPost({ request: new Request(ORIGIN + "/api/allowed-emails", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify({ action, email }) }), env });
+    return { status: r.status, body: await r.json() };
+  };
+  const list = async (token) => (await emails.onRequestGet({ request: new Request(ORIGIN + "/api/allowed-emails", { headers: { Authorization: `Bearer ${token}` } }), env })).json();
+
+  ok("a stranger can't add themselves", (await change("tok-stranger", "add", "stranger@example.com")).status === 403 && rows.size === 0);
+  ok("not a plain email → 400, nothing saved", (await Promise.all(["x", "a@b", "a@b.com,c@d.com", "*@example.com", "a b@c.com", null].map((e) => change("tok-owner", "add", e)))).every((r) => r.status === 400) && rows.size === 0);
+  ok("not added yet → no access", (await through("/api/machines", { token: "tok-friend" })) === 403);
+  ok("the owner adds an email: saved in lower case, with its account", (await change("tok-owner", "add", " Friend@Example.com ")).status === 200 && rows.has("allowed_email:friend@example.com") && accounts.has("friend@example.com"));
+  ok("... and it gets in, without a new deploy", (await through("/api/machines", { token: "tok-friend" })) === 299);
+  ok("... and can ask for a sign-in link", (await loginCall(env, "friend@example.com")).status === 200);
+  accounts.delete("friend@example.com");
+  ok("... also when the account is missing: it is made then", (await loginCall(env, "friend@example.com")).status === 200 && accounts.has("friend@example.com"));
+  ok("adding it twice, or an owner → 409", (await change("tok-owner", "add", "friend@example.com")).status === 409 && (await change("tok-owner", "add", "owner@example.com")).status === 409);
+  ok("someone added can't add or remove others", (await change("tok-friend", "add", "x@example.com")).status === 403 && (await change("tok-friend", "remove", "friend@example.com")).status === 403);
+  const mine = await list("tok-owner"), theirs = await list("tok-friend");
+  ok("the list: full addresses only for the owner", mine.can_manage && mine.added[0] === "friend@example.com" && mine.owners[0] === "o***r@example.com" && !theirs.can_manage && theirs.added[0] === "f***d@example.com");
+  ok("without ALLOWED_EMAILS an added email doesn't get in either", (await through("/api/machines", { token: "tok-friend", e: { ...env, ALLOWED_EMAILS: "" } })) === 503);
+  dbDown = true;
+  ok("database down: the owner gets in, the others don't", (await through("/api/machines", { token: "tok-owner" })) === 299 && (await through("/api/machines", { token: "tok-friend" })) === 403);
+  dbDown = false;
+  ok("an owner can't be removed here", (await change("tok-owner", "remove", "owner@example.com")).status === 409);
+  const gone = await change("tok-owner", "remove", "friend@example.com");
+  ok("removed: out at once, same session", gone.status === 200 && (await through("/api/machines", { token: "tok-friend" })) === 403 && (await loginCall(env, "friend@example.com")).status === 403);
+  ok("... and their alerts and bot stop, other settings stay", gone.body.alerts_stopped && prefs.telegram === null && prefs.notifications.webhook_enabled === false && prefs.notifications.time_zone === "UTC");
+  ok("removing it again → 404", (await change("tok-owner", "remove", "friend@example.com")).status === 404);
+  globalThis.fetch = plainFetch;
+}
 
 // --- webhook URLs
 const valid = (u) => fmt.validWebhookUrl(u);

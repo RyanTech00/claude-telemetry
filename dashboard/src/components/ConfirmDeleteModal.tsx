@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 
 interface ConfirmDeleteModalProps {
   machineName: string;
@@ -32,7 +33,8 @@ export function ConfirmDeleteModal({
 
   const canConfirm = confirmText === machineName;
 
-  return (
+  // On the body: an animated parent would keep it inside the page area.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       {/* Overlay */}
       <div
@@ -79,6 +81,7 @@ export function ConfirmDeleteModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

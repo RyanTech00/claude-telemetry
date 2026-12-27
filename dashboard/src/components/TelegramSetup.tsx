@@ -24,8 +24,9 @@ function Step({ n, done, active, title, children }: { n: number; done: boolean; 
 }
 
 /**
- * Telegram alerts in three steps: create a bot, paste its token, press Start.
- * The chat is detected automatically — no chat id to look up.
+ * Telegram: the owner gives the dashboard a bot once (create it, paste its
+ * token); everybody connects with one button and Start. The chat is detected
+ * automatically, so there is no chat id to look up.
  */
 export function TelegramSetup() {
   const [status, setStatus] = useState<TelegramStatus | null>(null);
@@ -35,6 +36,7 @@ export function TelegramSetup() {
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [opened, setOpened] = useState(false);
+  const [changingBot, setChangingBot] = useState(false);
   const [copied, setCopied] = useState(false);
   const pollStart = useRef<number>(0);
 
@@ -61,7 +63,7 @@ export function TelegramSetup() {
   }, []);
 
   // Step 3: wait for the user to press Start, then the server links the chat.
-  const waiting = !!status?.configured && !status.connected;
+  const waiting = !!status?.link && !status.connected;
   useEffect(() => {
     if (!waiting) return;
     pollStart.current = Date.now();
@@ -97,6 +99,66 @@ export function TelegramSetup() {
   const startCode = status.link ? new URL(status.link).searchParams.get("start") : null;
   const startCommand = startCode ? `/start ${startCode}` : null;
 
+  const connectBot = (t: string) =>
+    run("connect", { token: t }).then((s) => {
+      if (!s) return;
+      setToken("");
+      setChangingBot(false);
+    });
+  const botForm = (
+    <form
+      className="flex gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (token.trim()) connectBot(token.trim());
+      }}
+    >
+      <input
+        value={token}
+        onChange={(e) => setToken(e.target.value)}
+        onPaste={(e) => {
+          const t = e.clipboardData.getData("text").trim();
+          if (/^\d{5,15}:[A-Za-z0-9_-]{30,50}$/.test(t)) {
+            e.preventDefault();
+            setToken(t);
+            connectBot(t);
+          }
+        }}
+        placeholder="123456789:AAE…"
+        autoComplete="off"
+        spellCheck={false}
+        className="min-w-0 flex-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-1.5 font-mono text-xs outline-none focus:border-sky-500/50"
+      />
+      <button
+        type="submit"
+        disabled={busy || !token.trim()}
+        className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-600 disabled:opacity-50"
+      >
+        {busy ? "Checking…" : "Connect"}
+      </button>
+    </form>
+  );
+
+  // The bot is everybody's: changing it says so first.
+  const botPanel = status.can_manage && changingBot && (
+          <div className="mt-3 border-t border-white/[0.06] pt-3">
+            <p className="mb-2 text-[11px] text-slate-400">
+              Everybody on this dashboard uses this bot. With another one, each person connects again.
+            </p>
+            {botForm}
+            <div className="mt-2 flex gap-3 text-[11px]">
+              <button onClick={() => setChangingBot(false)} className="text-slate-400 hover:text-slate-200">Cancel</button>
+              <button
+                onClick={async () => { if (await run("remove_bot")) setChangingBot(false); }}
+                disabled={busy}
+                className="text-rose-400 hover:text-rose-300 disabled:opacity-50"
+              >
+                Remove the bot for everybody
+              </button>
+            </div>
+          </div>
+        );
+
   // Connected
   if (status.connected) {
     return (
@@ -108,10 +170,10 @@ export function TelegramSetup() {
           <div className="min-w-0">
             <p className="text-xs font-medium text-slate-200">Telegram connected</p>
             <p className="truncate text-[11px] text-slate-500">
-              Alerts go to {status.chat_name ?? "you"} via @{status.bot_username}
+              Alerts and sign-in codes go to {status.chat_name ?? "you"} via @{status.bot_username}
             </p>
             <p className="text-[11px] text-slate-500">
-              You can also sign in with a code from this bot, and ask it{" "}
+              Only you get them. You can also ask the bot{" "}
               <code className="text-slate-400">/status</code>, <code className="text-slate-400">/limits</code>,{" "}
               <code className="text-slate-400">/today</code> or <code className="text-slate-400">/mute 2h</code>.
             </p>
@@ -136,7 +198,7 @@ export function TelegramSetup() {
             Send alerts
           </label>
         </div>
-        <div className="mt-3 flex gap-2">
+        <div className="mt-3 flex flex-wrap gap-2">
           <button
             onClick={async () => {
               if (await run("test")) setNote("Test alert sent. Check Telegram.");
@@ -153,70 +215,57 @@ export function TelegramSetup() {
           >
             Disconnect
           </button>
+          {status.own_bot && (
+            <button
+              onClick={() => run("link")}
+              disabled={busy}
+              className="rounded-lg px-3 py-1.5 text-xs text-sky-400 hover:bg-sky-500/10 disabled:opacity-50"
+            >
+              Use this dashboard's bot (@{status.shared_bot_username})
+            </button>
+          )}
+          {status.can_manage && !status.own_bot && !changingBot && (
+            <button onClick={() => setChangingBot(true)} className="ml-auto rounded-lg px-3 py-1.5 text-xs text-slate-400 hover:bg-white/[0.04]">
+              Change bot
+            </button>
+          )}
         </div>
+        {botPanel}
         {note && <p className="mt-2 text-[11px] text-emerald-400">{note}</p>}
         {error && <p className="mt-2 text-[11px] text-rose-400">{error}</p>}
       </div>
     );
   }
 
-  // Setup wizard
-  const step = status.configured ? 3 : token ? 2 : 1;
-  return (
-    <div className="rounded-xl border border-white/[0.06] p-3">
-      <p className="flex items-center gap-2 text-xs font-medium text-slate-200">
-        <IconSend size={14} className="text-sky-400" /> Telegram
-        <span className="font-normal text-slate-500">· about 1 minute</span>
-      </p>
-      <ol className="mt-3 space-y-3">
-        <Step n={1} done={step > 1} active={step === 1} title="Create your alerts bot">
-          <a
-            href="https://t.me/BotFather"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-600"
-          >
-            Open @BotFather <IconExternal size={12} />
-          </a>
-          <p className="mt-1.5 text-[11px] text-slate-500">
-            Send <code className="text-slate-300">/newbot</code>, choose any name, and copy the token it gives you.
-          </p>
-        </Step>
-        <Step n={2} done={step > 2} active={step <= 2} title="Paste the token">
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (token.trim()) run("connect", { token: token.trim() }).then((s) => s && setToken(""));
-            }}
-          >
-            <input
-              value={token}
-              onChange={(e) => setToken(e.target.value)}
-              onPaste={(e) => {
-                const t = e.clipboardData.getData("text").trim();
-                if (/^\d{5,15}:[A-Za-z0-9_-]{30,50}$/.test(t)) {
-                  e.preventDefault();
-                  setToken(t);
-                  run("connect", { token: t }).then((s) => s && setToken(""));
-                }
-              }}
-              placeholder="123456789:AAE…"
-              autoComplete="off"
-              spellCheck={false}
-              className="min-w-0 flex-1 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-1.5 font-mono text-xs outline-none focus:border-sky-500/50"
-            />
+  const title = (note: string) => (
+    <p className="flex items-center gap-2 text-xs font-medium text-slate-200">
+      <IconSend size={14} className="text-sky-400" /> Telegram
+      <span className="font-normal text-slate-500">· {note}</span>
+    </p>
+  );
+  const problem = error && <p className="mt-3 text-[11px] text-rose-400">{error}</p>;
+
+  // The dashboard has a bot: connect this account's chat to it
+  if (status.configured) {
+    return (
+      <div className="rounded-xl border border-white/[0.06] p-3">
+        {title("alerts and sign-in codes, only for you")}
+        {!status.link ? (
+          <div className="mt-3">
             <button
-              type="submit"
-              disabled={busy || !token.trim()}
+              onClick={() => run("link")}
+              disabled={busy}
               className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-600 disabled:opacity-50"
             >
-              {busy ? "Checking…" : "Connect"}
+              {busy ? "Preparing…" : "Connect Telegram"}
             </button>
-          </form>
-          <p className="mt-1.5 text-[11px] text-slate-500">Pasting a valid token connects right away.</p>
-        </Step>
-        <Step n={3} done={false} active={step === 3} title={`Press Start in Telegram${status.bot_username ? ` (@${status.bot_username})` : ""}`}>
+            <p className="mt-1.5 text-[11px] text-slate-500">
+              Opens this dashboard's bot (@{status.shared_bot_username}); press Start there.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-3">
+            <p className="mb-2 text-xs font-medium text-slate-200">Press Start in Telegram (@{status.bot_username})</p>
           {status.link && (
             <a
               href={status.link}
@@ -254,12 +303,56 @@ export function TelegramSetup() {
               </div>
             </div>
           )}
-          <button onClick={() => run("disconnect")} className="mt-1 text-[11px] text-slate-500 underline hover:text-slate-300">
+          </div>
+        )}
+        {status.can_manage && !changingBot && (
+          <button onClick={() => setChangingBot(true)} className="mt-2 text-[11px] text-slate-500 underline hover:text-slate-300">
             Use a different bot
           </button>
+        )}
+        {botPanel}
+        {problem}
+      </div>
+    );
+  }
+
+  if (!status.can_manage) {
+    return (
+      <div className="rounded-xl border border-white/[0.06] p-3">
+        {title("not set up yet")}
+        <p className="mt-1.5 text-[11px] text-slate-500">
+          The owner of this dashboard connects its bot first. After that, you only have to press Start.
+        </p>
+      </div>
+    );
+  }
+
+  // The owner sets up the bot
+  const step = token ? 2 : 1;
+  return (
+    <div className="rounded-xl border border-white/[0.06] p-3">
+      {title("one bot for this dashboard, about 1 minute")}
+      <ol className="mt-3 space-y-3">
+        <Step n={1} done={step > 1} active={step === 1} title="Create the dashboard's bot">
+          <a
+            href="https://t.me/BotFather"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-600"
+          >
+            Open @BotFather <IconExternal size={12} />
+          </a>
+          <p className="mt-1.5 text-[11px] text-slate-500">
+            Send <code className="text-slate-300">/newbot</code>, choose any name, and copy the token it gives you.
+          </p>
+        </Step>
+        <Step n={2} done={false} active title="Paste the token">
+          {botForm}
+          <p className="mt-1.5 text-[11px] text-slate-500">Pasting a valid token connects right away.</p>
         </Step>
       </ol>
-      {error && <p className="mt-3 text-[11px] text-rose-400">{error}</p>}
+      <p className="mt-2 text-[11px] text-slate-500">Then you press Start in it. The other people on this dashboard connect to the same bot, each with their own chat.</p>
+      {problem}
     </div>
   );
 }

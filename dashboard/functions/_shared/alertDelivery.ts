@@ -120,9 +120,18 @@ export async function deliver(
   return sent;
 }
 
-/** Edit the messages whose period is over ("✅ Resolved"), without a notification. */
+/** Edit the messages whose period is over ("Resolved"), without a notification. */
 export async function resolveDue(env: SbEnv, userId: string, target: Target, now = new Date()): Promise<number> {
-  const rows = await openRows(env, { user_id: `eq.${userId}`, channel: `eq.${target.channel}`, resolve_at: `lt.${now.toISOString()}` });
+  return resolveRows(env, target, await openRows(env, { user_id: `eq.${userId}`, channel: `eq.${target.channel}`, resolve_at: `lt.${now.toISOString()}` }));
+}
+
+/** The same for a thread that ends when something is fixed, not at a set time. */
+export async function resolveThread(env: SbEnv, userId: string, thread: string, target: Target, text: string): Promise<number> {
+  const rows = await openRows(env, { user_id: `eq.${userId}`, thread: `eq.${thread}`, channel: `eq.${target.channel}` });
+  return resolveRows(env, target, rows.map((r) => ({ ...r, resolved_text: text })));
+}
+
+async function resolveRows(env: SbEnv, target: Target, rows: Row[]): Promise<number> {
   for (const r of rows) {
     if (r.message_ref) {
       const title = r.title ?? "Alert";

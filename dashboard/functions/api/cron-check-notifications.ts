@@ -8,7 +8,9 @@
  *   2. A plan limit (5-hour, weekly, a model's weekly) at 90% / 100%
  *   3. The Claude plan: renews in 3 days / within a day, or has a payment
  *      problem, is paused or no longer active
- *   4. A new release is out, with an "Update agents now" button on Telegram
+ *   4. The plan limits stopped updating although an agent keeps syncing (the
+ *      Claude login it reads them with has expired)
+ *   5. A new release is out, with an "Update agents now" button on Telegram
  *
  * On Telegram and Discord a new alert on the same subject replaces the earlier
  * message, and messages are marked resolved once their period is over
@@ -23,15 +25,25 @@
  * no-op unless it last ran more than 20 h ago, so this runs it once a day.
  */
 
-import { rateLimitView } from "../../src/lib/rateLimits";
+import { loginExpiredAt, rateLimitView, readingTime } from "../../src/lib/rateLimits";
 import { parseSubscription } from "../../src/lib/subscription";
 import { DASHBOARD_VERSION } from "../_shared/version.generated";
 import { loadMachines } from "../_shared/agentUpdates";
 import { compareVersions, latestRelease, releaseMessage, type Release } from "../_shared/releases";
-import { ensureWebhook, saveTelegram, type TelegramConfig } from "../_shared/telegramWebhook";
+import { ensureBotWebhook, loadBot, withBot } from "../_shared/telegramBot";
+import { ensureOwnWebhook, saveTelegram, type TelegramConfig } from "../_shared/telegramWebhook";
 import { sendTelegramMessage, sendWebhook, toTelegram, zoneOf, dayIn, type Alert } from "../_shared/alertFormat";
-import { alreadySent, deliver, resolveDue, type Target } from "../_shared/alertDelivery";
-import { budgetAlerts, limitAlerts, subscriptionAlerts } from "../_shared/alerts";
+import { alreadySent, deliver, resolveDue, resolveThread, type Target } from "../_shared/alertDelivery";
+import {
+  budgetAlerts,
+  limitAlerts,
+  limitsStoppedAlert,
+  subscriptionAlerts,
+  LIMITS_BACK_TEXT,
+  LIMITS_STALE_MS,
+  LIMITS_STOPPED_THREAD,
+  type LimitsStopped,
+} from "../_shared/alerts";
 import { latestLimits } from "../_shared/telegramCommands";
 import { sameSecret } from "../_shared/supabase";
 
@@ -50,6 +62,7 @@ export interface NotifPrefs {
   types: { project_budget: boolean; rate_limit: boolean; subscription?: boolean; release?: boolean };
   /** The browser's IANA zone, saved by Settings: dates in alerts are in it. */
   time_zone?: string | null;
+  renewal_day?: number | null;
   /** Set when the webhook refused for good (deleted); cleared on Save. */
   webhook_error?: { at: string; message: string } | null;
 }
@@ -83,11 +96,19 @@ async function supabaseRpc(env: Env, fn: string, params: Record<string, unknown>
 const DAY_MS = 86_400_000;
 // Subscription info older than this is not trusted for alerts (the agent asks every 6 h).
 const SUBSCRIPTION_MAX_AGE_MS = 3 * DAY_MS;
+const MINUTE_MS = 60_000;
+// A machine counts as running if it synced this recently (the backup sync is hourly)...
+const RUNNING_MS = 75 * MINUTE_MS;
+// ...and has been for this long: one just turned on gets a few tries at the limits first.
+const RUNNING_FOR_MS = 45 * MINUTE_MS;
+const SYNC_LOOKBACK_MS = 2 * 60 * MINUTE_MS;
 
 /** What one run reads once and every user's checks share. */
 interface Shared {
   release: Release | null;
   limits: Record<string, unknown> | null;
+  /** Set when the limits stopped coming in although machines keep syncing. */
+  stopped: LimitsStopped | null;
   /** Month-to-date cost per project, per first-of-month date (zones can differ). */
   spend: Map<string, Promise<Array<{ project: string; cost: number }>>>;
 }
@@ -106,6 +127,40 @@ function monthSpend(env: Env, shared: Shared, tz: string, now: Date) {
     shared.spend.set(key, p);
   }
   return p;
+}
+
+/** Whether the last limits reading is old, for how recent it should be, or known to be the last one. */
+function limitsAreStale(limits: Record<string, unknown> | null, now: Date): boolean {
+  if (loginExpiredAt(limits)) return true;
+  const at = readingTime(limits ?? undefined);
+  return at == null || now.getTime() - at > LIMITS_STALE_MS;
+}
+
+/**
+ * Limits that used to come from Claude and no longer do, while a machine has
+ * been syncing all along. A computer that is off, or was just turned on, is
+ * not a problem. Agents from 0.5.2 say when their login is refused, so that is
+ * known at once.
+ */
+async function limitsStopped(env: Env, limits: Record<string, unknown> | null, now: Date): Promise<Shared["stopped"]> {
+  const at = readingTime(limits ?? undefined);
+  if (limits?.source !== "claude" || at == null || !limitsAreStale(limits, now)) return null;
+  const machines = await loadMachines(env);
+  if (loginExpiredAt(limits)) {
+    const name = machines.find((m) => m.id === limits.machine_id)?.name;
+    return { lastReading: new Date(at), machines: name ? [name] : [], loginExpired: true };
+  }
+  const running = machines.filter(
+    (m) => m.is_active !== false && m.last_sync_at && now.getTime() - Date.parse(m.last_sync_at) <= RUNNING_MS,
+  );
+  const since = encodeURIComponent(new Date(now.getTime() - SYNC_LOOKBACK_MS).toISOString());
+  const failing: string[] = [];
+  for (const m of running) {
+    const rows = await supabaseGet(env, `sync_log?machine_id=eq.${m.id}&synced_at=gte.${since}&select=synced_at&order=synced_at.asc&limit=1`);
+    const first = Array.isArray(rows) ? Date.parse((rows[0] as { synced_at?: string } | undefined)?.synced_at ?? "") : NaN;
+    if (now.getTime() - first >= RUNNING_FOR_MS) failing.push(m.name);
+  }
+  return failing.length ? { lastReading: new Date(at), machines: failing, loginExpired: false } : null;
 }
 
 async function checkAlerts(env: Env, user: UserRow, shared: Shared, now = new Date()): Promise<Alert[]> {
@@ -127,11 +182,16 @@ async function checkAlerts(env: Env, user: UserRow, shared: Shared, now = new Da
   if (types.subscription !== false && shared.limits?.source === "claude") {
     const sub = parseSubscription(shared.limits.details);
     if (sub?.checkedAt && now.getTime() - sub.checkedAt.getTime() <= SUBSCRIPTION_MAX_AGE_MS) {
-      alerts.push(...subscriptionAlerts(sub, tz, now));
+      alerts.push(...subscriptionAlerts(sub, tz, now, user.notifications?.renewal_day));
     }
   }
 
-  // 4. A new release
+  // 4. The limits stopped coming in (part of the plan limits alerts)
+  if (types.rate_limit !== false && shared.stopped) {
+    alerts.push(limitsStoppedAlert(shared.stopped, tz, now));
+  }
+
+  // 5. A new release
   if (types.release !== false && shared.release) {
     const alert = await releaseAlert(env, shared.release);
     if (alert) alerts.push(alert);
@@ -199,10 +259,14 @@ async function channelGone(env: Env, user: UserRow, channel: "webhook" | "telegr
 
 /** Everything one run does: alerts on every channel, then the daily retention. */
 export async function runChecks(env: Env, origin: string): Promise<ChecksResult> {
-  const users = await loadUsers(env);
+  // Everybody's chats are with the dashboard's bot, but for accounts that still have their own.
+  const found = await loadBot(env);
+  const bot = found && (await ensureBotWebhook(env, found, origin));
+  const users = (await loadUsers(env)).map((u) => ({ ...u, telegram: withBot(u.telegram ?? null, bot) }));
   const [release, limits] = await Promise.all([latestRelease(env), latestLimits(env)]);
-  const shared: Shared = { release, limits, spend: new Map() };
   const now = new Date();
+  const shared: Shared = { release, limits, stopped: await limitsStopped(env, limits, now), spend: new Map() };
+  const limitsFresh = !limitsAreStale(limits, now);
   const dashboardUrl = origin.startsWith("https://") ? origin : null;
 
   let totalSent = 0;
@@ -216,7 +280,7 @@ export async function runChecks(env: Env, origin: string): Promise<ChecksResult>
     if (!webhookOn && !telegramOn) continue;
 
     // Chats linked before the webhook existed get it here, so the buttons and commands work.
-    if (telegramOn && tg) tg = user.telegram = (await ensureWebhook(env, user.user_id, tg, origin)) ?? tg;
+    if (telegramOn && tg) tg = user.telegram = await ensureOwnWebhook(env, user.user_id, tg, origin);
 
     const alerts = await checkAlerts(env, user, shared, now);
 
@@ -244,6 +308,7 @@ export async function runChecks(env: Env, origin: string): Promise<ChecksResult>
     for (const target of targets) {
       if (target.channel === "webhook" ? user.notifications.webhook_enabled : user.telegram?.enabled) {
         await resolveDue(env, user.user_id, target, now);
+        if (limitsFresh) await resolveThread(env, user.user_id, LIMITS_STOPPED_THREAD, target, LIMITS_BACK_TEXT);
       }
     }
   }

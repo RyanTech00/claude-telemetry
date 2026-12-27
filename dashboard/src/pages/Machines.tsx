@@ -5,16 +5,11 @@ import { rangeToDate, formatTokens } from "../lib/dateUtils";
 import { getStatusDisplay, formatDateTime, formatRelative } from "../lib/machineStatus";
 import { DateRangePicker } from "../components/filters/DateRangePicker";
 import { ConfirmDeleteModal } from "../components/ConfirmDeleteModal";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
+import { PageHeader } from "../components/PageHeader";
+import { MetricCard } from "../components/cards/MetricCard";
 
+// One colour per machine, the same in the bar and on its card.
+const COLORS = ["#8b5cf6", "#38bdf8", "#34d399", "#f59e0b", "#ec4899", "#06b6d4", "#a3e635", "#fb923c"];
 
 export function Machines() {
   const [range, setRange] = useState("30d");
@@ -53,132 +48,96 @@ export function Machines() {
     }
   }, [deleteTarget]);
 
+  const rows = [...machines]
+    .sort((a, b) => b.total_cost - a.total_cost)
+    .map((m, i) => {
+      const sync = syncMap.get(m.machine_id);
+      const lastSyncAt = sync?.at ?? m.last_sync_at ?? null;
+      return {
+        m,
+        lastSyncAt,
+        color: COLORS[i % COLORS.length],
+        share: totalCost > 0 ? (m.total_cost / totalCost) * 100 : 0,
+        badge: getStatusDisplay(lastSyncAt, undefined, sync?.interval ?? m.sync_interval_minutes),
+      };
+    });
+  const totalTokens = machines.reduce((s, m) => s + m.total_tokens, 0);
+  const online = rows.filter((r) => r.badge.label === "Online").length;
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-xl font-semibold">Machines</h2>
-          <p className="text-xs text-slate-500">
-            {machines.length} machine{machines.length !== 1 ? "s" : ""} registered
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <DateRangePicker value={range} onChange={setRange} />
-          <a
-            href="#deploy"
-            className="rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-600"
-          >
-            + Add Machine
-          </a>
-        </div>
-      </div>
+    <div className="space-y-4">
+      <PageHeader title="Machines" sub="Each computer with the agent, and what it used" loading={loading}>
+        <DateRangePicker value={range} onChange={setRange} />
+        <a href="#deploy" className="rounded-lg bg-sky-500 px-3 py-2 text-xs font-medium text-white hover:bg-sky-600">
+          + Add Machine
+        </a>
+      </PageHeader>
 
-      {loading && (
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-slate-600 border-t-sky-400" />
-          Loading...
-        </div>
+      {rows.length > 0 && (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <MetricCard label="Online now" value={`${online} of ${rows.length}`} sub="synced on time" />
+            <MetricCard label="Total cost" value={`$${totalCost.toFixed(2)}`} sub={`at API prices, ${range}`} />
+            <MetricCard label="Total tokens" value={formatTokens(totalTokens)} sub="all machines" />
+            <MetricCard label="Used the most" value={rows[0].m.machine_name} textValue sub={`${rows[0].share.toFixed(0)}% of the cost`} />
+          </div>
+
+          {rows.length > 1 && totalCost > 0 && (
+            <div className="card p-5">
+              <h3 className="card-title mb-3">Cost by machine</h3>
+              <div className="flex h-3 gap-0.5 overflow-hidden rounded-full bg-white/[0.05]">
+                {rows.filter((r) => r.share > 0).map((r) => (
+                  <div key={r.m.machine_id} style={{ width: `${r.share}%`, backgroundColor: r.color }} title={`${r.m.machine_name}: $${r.m.total_cost.toFixed(2)}`} />
+                ))}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-xs">
+                {rows.map((r) => (
+                  <span key={r.m.machine_id} className="flex items-center gap-1.5 text-slate-300">
+                    <span className="h-2 w-2 rounded-full" style={{ backgroundColor: r.color }} />
+                    {r.m.machine_name} <span className="font-mono text-slate-500">{r.share.toFixed(0)}%</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
-      {/* Comparison chart */}
-      {machines.length > 0 && (
-        <div className="card p-4">
-          <h3 className="mb-4 text-sm font-medium">Cost by Machine</h3>
-          <ResponsiveContainer width="100%" height={200}>
-            <BarChart
-              data={machines}
-              layout="vertical"
-              margin={{ top: 0, right: 20, left: 0, bottom: 0 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.1)" />
-              <XAxis
-                type="number"
-                tick={{ fontSize: 10, fill: "#94a3b8" }}
-                tickFormatter={(v: number) => `$${v}`}
-              />
-              <YAxis
-                type="category"
-                dataKey="machine_name"
-                tick={{ fontSize: 11, fill: "#94a3b8" }}
-                width={120}
-              />
-              <Tooltip
-                formatter={(value: number) => [`$${value.toFixed(2)}`, "Cost"]}
-                contentStyle={{
-                  backgroundColor: "#0f172a",
-                  border: "1px solid rgb(51,65,85)",
-                  borderRadius: 8,
-                  fontSize: 12,
-                }}
-              />
-              <Bar dataKey="total_cost" fill="#8b5cf6" radius={[0, 4, 4, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-
-      {/* Machine cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {machines.map((m) => {
-          const sync = syncMap.get(m.machine_id);
-          const lastSyncAt = sync?.at ?? m.last_sync_at ?? null;
-          const badge = getStatusDisplay(lastSyncAt, undefined, sync?.interval ?? m.sync_interval_minutes);
-          const pct = totalCost > 0 ? ((m.total_cost / totalCost) * 100).toFixed(0) : "0";
-          return (
-            <div
-              key={m.machine_id}
-              className="card p-4 space-y-3"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="font-medium text-sm">{m.machine_name}</h3>
-                <div className="flex items-center gap-1.5">
-                  <span className={`inline-flex h-2 w-2 rounded-full ${badge.color}`} />
-                  <span className="text-[10px] text-slate-500">{badge.label}</span>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+        {rows.map(({ m, lastSyncAt, color, badge }) => (
+          <div key={m.machine_id} className="card min-w-0 p-5">
+            <div className="flex items-center gap-2">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
+              <h3 className="min-w-0 truncate text-sm font-medium text-white" title={m.machine_name}>{m.machine_name}</h3>
+              <span className="ml-auto flex shrink-0 items-center gap-1.5 text-[11px] text-slate-400">
+                <span className={`h-2 w-2 rounded-full ${badge.color}`} /> {badge.label}
+              </span>
+            </div>
+            <p className="mt-3 font-mono text-2xl font-semibold tabular-nums text-white">${m.total_cost.toFixed(2)}</p>
+            <p className="text-xs text-slate-500">{formatTokens(m.total_tokens)} tokens</p>
+            <dl className="mt-4 space-y-1.5 border-t border-white/[0.06] pt-3 text-xs">
+              {[
+                ["Top project", m.top_project || "—"],
+                ["Active days", `${m.days_active}, $${m.days_active > 0 ? (m.total_cost / m.days_active).toFixed(2) : "0.00"} a day`],
+                ["Last sync", formatRelative(lastSyncAt) ?? m.last_activity ?? "never"],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-3">
+                  <dt className="shrink-0 text-slate-500">{k}</dt>
+                  <dd className="min-w-0 truncate text-slate-200" title={k === "Last sync" ? formatDateTime(lastSyncAt) ?? v : v}>{v}</dd>
                 </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
-                  <p className="text-slate-500">Cost</p>
-                  <p className="font-mono font-medium">${m.total_cost.toFixed(2)}</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Tokens</p>
-                  <p className="font-mono font-medium">{formatTokens(m.total_tokens)}</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Top Project</p>
-                  <p className="font-medium truncate">{m.top_project || "—"}</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">% of Total</p>
-                  <p className="font-mono font-medium">{pct}%</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Days Active</p>
-                  <p className="font-mono font-medium">{m.days_active}</p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Avg/Day</p>
-                  <p className="font-mono font-medium">
-                    ${m.days_active > 0 ? (m.total_cost / m.days_active).toFixed(2) : "0.00"}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-slate-500">Last Activity</p>
-                  <p className="font-mono font-medium text-[10px]" title={lastSyncAt ? formatRelative(lastSyncAt) ?? "" : ""}>
-                    {formatDateTime(lastSyncAt) ?? m.last_activity ?? "never"}
-                  </p>
-                </div>
-              </div>
+              ))}
+            </dl>
+            <div className="mt-3 text-right">
               <button
                 onClick={() => setDeleteTarget({ id: m.machine_id, name: m.machine_name })}
-                className="w-full rounded-lg border border-rose-500/20 py-1.5 text-[10px] font-medium text-rose-400 transition-colors hover:bg-rose-500/10"
+                aria-label={`Delete ${m.machine_name}`}
+                className="rounded-md px-2 py-1 text-[11px] text-slate-500 transition-colors hover:bg-rose-500/10 hover:text-rose-400"
               >
                 Delete
               </button>
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
 
       {machines.length === 0 && !loading && (

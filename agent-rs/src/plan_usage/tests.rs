@@ -136,6 +136,7 @@ impl World {
             subscription_cache: dir.join("subscription.json"),
             read_lock: dir.join(".plan_usage_read.lock"),
             last_reading: dir.join("plan_usage_last.json"),
+            refused_login: dir.join("login_refused.json"),
             http: Box::new(move |req| h.lock().unwrap().reply(req)),
             keychain: Box::new(|| None),
             log: Box::new(move |level, msg| l.lock().unwrap().push(format!("[{level}] {msg}"))),
@@ -365,6 +366,76 @@ fn failed_renewal_leaves_the_file_alone() {
     assert!(!w.p.refresh_lock.exists());
 }
 
+fn renewals(w: &World) -> usize {
+    w.urls().iter().filter(|u| *u == TOKEN_URL).count()
+}
+
+#[test]
+fn a_refused_login_is_not_sent_again() {
+    let w = World::new();
+    w.write_login(-10 * 60_000);
+    w.http().token_reply = (400, json!({"error": "invalid_grant"}));
+    assert_eq!(w.p.login_refused_at(), None);
+    for _ in 0..5 {
+        assert!(w.p.read(SHARE_S).is_none());
+    }
+    assert_eq!(renewals(&w), 1, "asked once");
+    assert_eq!(
+        w.logs.lock().unwrap().len(),
+        1,
+        "and said once: {:?}",
+        w.logs
+    );
+    let at = w.p.login_refused_at().expect("known to be refused");
+    assert!((now_s() - at).abs() < 60.0);
+
+    // A day later it is tried once more; the date it was first refused stays.
+    let mut note: Value =
+        serde_json::from_str(&std::fs::read_to_string(&w.p.refused_login).unwrap()).unwrap();
+    note["at"] = json!(at - REFUSED_RETRY_S - 5.0);
+    note["tried_at"] = json!(at - REFUSED_RETRY_S - 5.0);
+    std::fs::write(&w.p.refused_login, note.to_string()).unwrap();
+    w.p.read(SHARE_S);
+    w.p.read(SHARE_S);
+    assert_eq!(renewals(&w), 2);
+    assert!((w.p.login_refused_at().unwrap() - (at - REFUSED_RETRY_S - 5.0)).abs() < 1.0);
+}
+
+#[test]
+fn a_new_login_works_at_once() {
+    let w = World::new();
+    w.write_login(-10 * 60_000);
+    w.http().token_reply = (400, json!({"error": "invalid_grant"}));
+    w.p.read(SHARE_S);
+    assert!(w.p.login_refused_at().is_some());
+
+    // `claude auth login`: new tokens in the same file.
+    let swap = |from: &str, to: &str| {
+        let text = std::fs::read_to_string(&w.p.credentials).unwrap();
+        assert!(text.contains(from));
+        std::fs::write(&w.p.credentials, text.replace(from, to)).unwrap();
+    };
+    swap(REFRESH, "ANOTHER-REFRESH");
+    assert_eq!(w.p.login_refused_at(), None);
+    // Even an expired one is renewed: only the refused login is held back.
+    w.http().token_reply = (200, json!({"access_token": "A2", "expires_in": 28800}));
+    assert!(w.p.read(SHARE_S).is_some());
+    assert_eq!(renewals(&w), 2);
+}
+
+#[test]
+fn trouble_on_anthropics_side_is_not_a_refusal() {
+    for status in [429, 500, 503] {
+        let w = World::new();
+        w.write_login(-10 * 60_000);
+        w.http().token_reply = (status, json!(null));
+        w.p.read(SHARE_S);
+        w.p.read(SHARE_S);
+        assert_eq!(renewals(&w), 2, "HTTP {status}: tried again");
+        assert_eq!(w.p.login_refused_at(), None);
+    }
+}
+
 #[test]
 fn renewal_skipped_while_another_process_renews() {
     let w = World::new();
@@ -400,7 +471,11 @@ fn tokens_never_logged() {
     let logs = w.logs.lock().unwrap().join("\n");
     assert!(!logs.is_empty(), "failures are logged");
     assert!(!logs.contains(ACCESS) && !logs.contains(REFRESH) && !logs.contains("SECRET"));
-    assert!(logs.contains("[WARNING] Plan usage: renewing the Claude login failed (HTTP 400). Run `claude` and /login."));
+    assert!(logs.contains(
+        "[WARNING] Plan usage: the Claude login has expired (HTTP 400). Run `claude auth login`"
+    ));
+    let note = std::fs::read_to_string(&w.p.refused_login).unwrap();
+    assert!(!note.contains("SECRET"), "only a hash of the token is kept");
     assert!(logs.contains("[INFO] Plan usage: Anthropic answered HTTP 500"));
 }
 

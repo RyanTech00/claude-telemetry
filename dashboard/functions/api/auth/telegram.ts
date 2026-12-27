@@ -1,15 +1,15 @@
 /**
- * POST /api/auth/telegram — sign in with a one-time code sent by your Telegram bot.
+ * POST /api/auth/telegram — sign in with a one-time code from the dashboard's Telegram bot.
  *
- *   { action: "send",   email }        send a 6-digit code to the Telegram chat
- *                                      connected in Settings
+ *   { action: "send",   email }        send a 6-digit code to the chat this
+ *                                      account connected in Settings, only there
  *   { action: "verify", email, code }  check it and return a Supabase session
  *
  * Why: Supabase's built-in email only sends a few magic links per hour.
  * The session is created with the admin API (generate_link + verify), so no
  * email is sent at all.
  *
- * Safety: the email must be in ALLOWED_EMAILS (same rule as the magic link);
+ * Safety: the email must be allowed (same rule as the magic link);
  * only a hash of the code is stored; it expires after 5 minutes and allows 5
  * attempts. Each attempt is claimed with a conditional update, so guesses sent
  * in parallel cannot get past that limit. A new code can be asked for every 30
@@ -17,7 +17,10 @@
  * each code also showing up in your Telegram).
  */
 
-import { allowedEmails } from "../../_shared/supabase";
+import { escapeHtml } from "../../_shared/alertFormat";
+import { findUserId, isAllowed } from "../../_shared/allowedEmails";
+import { loadTelegram } from "../../_shared/telegramBot";
+import { saveTelegram, toRow, type TelegramConfig as BaseConfig } from "../../_shared/telegramWebhook";
 
 interface Env {
   SUPABASE_URL: string;
@@ -32,13 +35,7 @@ interface LoginState {
   attempts: number;
 }
 
-interface TelegramConfig {
-  bot_token?: string | null;
-  bot_username?: string | null;
-  chat_id?: number | null;
-  chat_name?: string | null;
-  enabled?: boolean;
-  link_code?: string | null;
+interface TelegramConfig extends BaseConfig {
   login?: LoginState | null;
   login_sends?: number[] | null;
 }
@@ -68,39 +65,6 @@ function sb(env: Env, path: string, init: RequestInit = {}): Promise<Response> {
   });
 }
 
-// Same rule as /api/auth/login: only listed emails, and no list means nobody.
-function isAllowed(env: Env, email: string): boolean {
-  return allowedEmails(env).includes(email);
-}
-
-async function findUserId(env: Env, email: string): Promise<string | null> {
-  for (let page = 1; page <= 10; page++) {
-    const res = await sb(env, `/auth/v1/admin/users?page=${page}&per_page=200`);
-    if (!res.ok) return null;
-    const data = (await res.json()) as { users?: Array<{ id: string; email?: string }> };
-    const users = data.users ?? [];
-    const hit = users.find((u) => (u.email ?? "").toLowerCase() === email);
-    if (hit) return hit.id;
-    if (users.length < 200) return null;
-  }
-  return null;
-}
-
-async function loadTelegram(env: Env, userId: string): Promise<TelegramConfig | null> {
-  const res = await sb(env, `/rest/v1/user_preferences?user_id=eq.${userId}&select=telegram`);
-  if (!res.ok) return null;
-  const rows = (await res.json()) as Array<{ telegram: TelegramConfig | null }>;
-  return rows[0]?.telegram ?? null;
-}
-
-async function saveTelegram(env: Env, userId: string, cfg: TelegramConfig): Promise<boolean> {
-  const res = await sb(env, `/rest/v1/user_preferences?user_id=eq.${userId}`, {
-    method: "PATCH",
-    body: JSON.stringify({ telegram: cfg }),
-  });
-  return res.ok;
-}
-
 /**
  * Count one attempt against this code, atomically: the update only matches if
  * the stored code and attempt count are still the ones we read. Of several
@@ -114,7 +78,7 @@ async function claimAttempt(env: Env, userId: string, cfg: TelegramConfig, login
   const res = await sb(env, `/rest/v1/user_preferences?${filter}`, {
     method: "PATCH",
     headers: { Prefer: "return=representation" },
-    body: JSON.stringify({ telegram: { ...cfg, login: { ...login, attempts: login.attempts + 1 } } }),
+    body: JSON.stringify({ telegram: toRow({ ...cfg, login: { ...login, attempts: login.attempts + 1 } }) }),
   });
   if (!res.ok) return false;
   const rows = (await res.json().catch(() => [])) as unknown[];
@@ -147,7 +111,7 @@ function sameText(a: string, b: string): boolean {
   return diff === 0;
 }
 
-async function sendCode(cfg: TelegramConfig, code: string): Promise<boolean> {
+async function sendCode(cfg: TelegramConfig, email: string, code: string): Promise<boolean> {
   try {
     const res = await fetch(`https://api.telegram.org/bot${cfg.bot_token}/sendMessage`, {
       method: "POST",
@@ -156,7 +120,7 @@ async function sendCode(cfg: TelegramConfig, code: string): Promise<boolean> {
         chat_id: cfg.chat_id,
         parse_mode: "HTML",
         text:
-          `🔐 <b>Sign-in code</b>\n\n<code>${code}</code>\n\n` +
+          `<b>Sign-in code</b> for ${escapeHtml(email)}\n\n<code>${code}</code>\n\n` +
           "Tap the code to copy it. It works for 5 minutes. If you didn't try to sign in to Claude Telemetry, ignore this message.",
       }),
     });
@@ -191,7 +155,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   const body = (await request.json().catch(() => ({}))) as { action?: string; email?: string; code?: string };
   const email = (body.email ?? "").trim().toLowerCase();
   if (!email || !email.includes("@")) return json({ error: "Enter your email." }, 400);
-  if (!isAllowed(env, email)) return json({ error: "This email is not authorized." }, 403);
+  if (!(await isAllowed(env, email))) return json({ error: "This email is not authorized." }, 403);
 
   const notConnected = json(
     { error: "Telegram sign-in is not set up for this account. Use the email link, then connect Telegram in Settings.", fallback: "email" },
@@ -199,7 +163,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
   );
   const userId = await findUserId(env, email);
   if (!userId) return notConnected;
-  const cfg = await loadTelegram(env, userId);
+  const cfg = await loadTelegram<TelegramConfig>(env, userId);
   if (!cfg?.bot_token || cfg.chat_id == null) return notConnected;
 
   const now = Date.now();
@@ -224,7 +188,7 @@ export const onRequestPost: PagesFunction<Env> = async ({ request, env }) => {
     if (!(await saveTelegram(env, userId, { ...cfg, login, login_sends: [...today, now] }))) {
       return json({ error: "Could not start sign-in." }, 500);
     }
-    if (!(await sendCode(cfg, code))) {
+    if (!(await sendCode(cfg, email, code))) {
       await saveTelegram(env, userId, { ...cfg, login: null, login_sends: today });
       return json({ error: "Telegram did not accept the message. Did you block the bot?" }, 502);
     }

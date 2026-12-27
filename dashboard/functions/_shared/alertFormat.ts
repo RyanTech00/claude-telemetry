@@ -35,7 +35,8 @@ export interface Alert {
   resolve?: { at: Date; text: string };
 }
 
-const ICON: Record<Level, string> = { info: "🔵", warning: "🟠", critical: "🔴", release: "🚀", test: "✅" };
+/** How serious it is, in words, before the title. */
+const PREFIX: Record<Level, string> = { info: "", warning: "Warning · ", critical: "Critical · ", release: "", test: "" };
 const COLOR: Record<Level, number> = {
   info: 0x3b82f6,
   warning: 0xf59e0b,
@@ -44,7 +45,7 @@ const COLOR: Record<Level, number> = {
   test: 0x10b981,
 };
 
-export const MUTE_BUTTON = { text: "🔕 Mute 24 h", callback_data: "mute:24" };
+export const MUTE_BUTTON = { text: "Mute 24 h", callback_data: "mute:24" };
 
 export function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -65,7 +66,7 @@ const tgInline = (s: string) => escapeHtml(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</
 
 export function toTelegram(alert: Alert, dashboardUrl: string | null): { text: string; reply_markup?: unknown } {
   if (alert.telegram) return alert.telegram;
-  const lines = [`${ICON[alert.level]} <b>${escapeHtml(alert.title)}</b>`, tgInline(alert.text)];
+  const lines = [`<b>${PREFIX[alert.level]}${escapeHtml(alert.title)}</b>`, tgInline(alert.text)];
   if (alert.fields.length) {
     lines.push("", ...alert.fields.map((f) => `${escapeHtml(f.name)}: <b>${escapeHtml(f.value)}</b>`));
   }
@@ -87,7 +88,7 @@ export function toDiscord(alert: Alert, dashboardUrl: string | null, now = new D
   return {
     embeds: [
       {
-        title: cut(`${ICON[alert.level]} ${alert.title}`, 256),
+        title: cut(`${PREFIX[alert.level]}${alert.title}`, 256),
         ...(url ? { url } : {}),
         description: cut(description, 4096),
         color: COLOR[alert.level],
@@ -107,7 +108,7 @@ const slackInline = (s: string) => slackEscape(s).replace(/\*\*(.+?)\*\*/g, "*$1
 export function toSlack(alert: Alert, dashboardUrl: string | null) {
   const url = linkUrl(alert, dashboardUrl);
   const blocks: unknown[] = [
-    { type: "header", text: { type: "plain_text", text: cut(`${ICON[alert.level]} ${alert.title}`, 150), emoji: true } },
+    { type: "header", text: { type: "plain_text", text: cut(`${PREFIX[alert.level]}${alert.title}`, 150), emoji: true } },
     { type: "section", text: { type: "mrkdwn", text: cut(slackInline(alert.text), 3000) } },
   ];
   if (alert.fields.length) {
@@ -328,7 +329,7 @@ export async function deleteTelegramMessage(token: string, chatId: number, ref: 
 }
 
 export function resolvedTelegram(title: string, text: string): string {
-  return `✅ <s>${escapeHtml(title)}</s>\n${tgInline(text)}`;
+  return `<b>Resolved</b> · <s>${escapeHtml(title)}</s>\n${tgInline(text)}`;
 }
 
 /** Edit a message to say it no longer applies (no notification, no buttons). */
@@ -351,7 +352,7 @@ export async function deleteWebhookMessage(url: string, ref: string): Promise<bo
 
 export function resolvedDiscord(title: string, text: string) {
   return {
-    embeds: [{ title: cut(`✅ Resolved · ${title}`, 256), description: cut(text, 4096), color: 0x64748b, footer: { text: "Claude Telemetry" } }],
+    embeds: [{ title: cut(`Resolved · ${title}`, 256), description: cut(text, 4096), color: 0x64748b, footer: { text: "Claude Telemetry" } }],
   };
 }
 

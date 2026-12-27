@@ -33,6 +33,10 @@ pub trait Data {
     fn today(&self) -> NaiveDate {
         chrono::Local::now().date_naive()
     }
+    /// The current time, for how old a reading is.
+    fn now(&self) -> chrono::DateTime<chrono::Utc> {
+        chrono::Utc::now()
+    }
 }
 
 /// Supabase from `~/.claude-telemetry/config.json`, re-read on every tool

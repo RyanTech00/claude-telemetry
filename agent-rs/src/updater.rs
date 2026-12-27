@@ -283,7 +283,6 @@ pub fn notify_telegram(
     net: &dyn Net,
     row: &Map<String, Value>,
     machine_name: &str,
-    ok: bool,
     message: &str,
 ) {
     let Some(row_chat) = row.get("telegram_chat_id").filter(|v| !v.is_null()) else {
@@ -299,11 +298,8 @@ pub fn notify_telegram(
     if cfg_chat != row_chat {
         return;
     }
-    let head = if ok {
-        format!("✅ <b>{}</b>: ", escape_html(machine_name))
-    } else {
-        format!("❌ <b>{}</b>: ", escape_html(machine_name))
-    };
+    // The message itself says whether it worked.
+    let head = format!("<b>{}</b>: ", escape_html(machine_name));
     let mut body = json!({
         "chat_id": cfg["chat_id"],
         "text": head + &escape_html(message),
@@ -368,7 +364,7 @@ pub fn handle_request(
     if !is_newer(&target, VERSION) {
         let msg = format!("already on {VERSION}, nothing to do.");
         finish(db, &id, "done", &msg)?;
-        notify_telegram(db, net, row, machine_name, true, &msg);
+        notify_telegram(db, net, row, machine_name, &msg);
         return Ok(false);
     }
     if !claim(db, &id)? {
@@ -392,7 +388,7 @@ pub fn handle_request(
         let msg =
             format!("updated from {VERSION} to {target}. The agent restarted on the new version.");
         finish(db, &id, "done", &msg)?;
-        notify_telegram(db, net, row, machine_name, true, &msg);
+        notify_telegram(db, net, row, machine_name, &msg);
         log("INFO", &format!("Update to {target} installed"));
         return Ok(true);
     }
@@ -418,7 +414,6 @@ pub fn handle_request(
         net,
         row,
         machine_name,
-        false,
         &format!("{msg} {}", method.manual_hint()),
     );
     log("WARNING", &format!("Update to {target} failed: {msg}"));

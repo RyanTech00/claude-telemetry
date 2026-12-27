@@ -1,3 +1,5 @@
+import { useAttention } from "../../hooks/useVersions";
+import { AttentionDot } from "../AttentionDot";
 import { useMachineFilter } from "../../hooks/useMachineFilter";
 import { useAuth } from "../../contexts/AuthContext";
 import { IconLogout, IconMenu, IconMoon, IconServer, IconSun } from "../icons";
@@ -9,6 +11,7 @@ interface HeaderProps {
 }
 
 export function Header({ title, onOpenMenu }: HeaderProps) {
+  const { machinesLabel, dataLabel } = useAttention();
   const { machineId, setMachineId, machines } = useMachineFilter();
   const { user, logout } = useAuth();
   const initial = user?.email?.[0]?.toUpperCase() ?? "?";
@@ -21,9 +24,10 @@ export function Header({ title, onOpenMenu }: HeaderProps) {
           <button
             onClick={onOpenMenu}
             aria-label="Open menu"
-            className="rounded-lg p-2 text-slate-400 hover:bg-white/[0.05] hover:text-white lg:hidden"
+            className="relative rounded-lg p-2 text-slate-400 hover:bg-white/[0.05] hover:text-white lg:hidden"
           >
             <IconMenu size={18} />
+            {machinesLabel || dataLabel ? <AttentionDot label={[machinesLabel, dataLabel].filter(Boolean).join(". ")} className="!absolute right-0.5 top-0.5" /> : null}
           </button>
         )}
         <h1 className="truncate text-base font-semibold tracking-tight text-white">{title}</h1>
