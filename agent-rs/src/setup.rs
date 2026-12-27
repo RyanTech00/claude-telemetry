@@ -308,6 +308,60 @@ fn use_dashboard(m: &mut Map<String, Value>, origin: &str, id: &str, key: &str) 
     m.remove("supabase_url");
 }
 
+/// The setup code from the dashboard's Deploy page: all `setup` needs, so it
+/// asks nothing. In the environment and not on the command line, where other
+/// programs on the machine could see the key.
+pub const SETUP_CODE_ENV: &str = "CC_TELEMETRY_SETUP";
+
+/// `<machine key>:<machine id>@<dashboard address>`
+#[derive(Debug, PartialEq)]
+struct SetupCode {
+    key: String,
+    id: String,
+    origin: String,
+}
+
+fn parse_code(code: &str) -> Option<SetupCode> {
+    let (who, url) = code.trim().split_once('@')?;
+    let (key, id) = who.split_once(':')?;
+    let plain = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+    };
+    if !plain(key) || !plain(id) {
+        return None;
+    }
+    Some(SetupCode {
+        key: key.into(),
+        id: id.into(),
+        origin: crate::supabase::dashboard_origin(url)?,
+    })
+}
+
+const BAD_CODE: &str =
+    "that setup code isn't complete. Copy the command again from Deploy in your dashboard.";
+
+/// Who the dashboard says this machine is: checks the code, and gives the name.
+fn introduce(code: &SetupCode) -> Result<String, String> {
+    let db = crate::supabase::Supabase::through_dashboard(&code.origin, &code.id, &code.key);
+    let answer = db
+        .hello()
+        .and_then(|a| crate::own_key::check_hello(&a, &code.id).map(|()| a))
+        .map_err(|e| {
+            format!(
+                "The dashboard at {} didn't accept this machine: {e}",
+                code.origin
+            )
+        })?;
+    let name = answer["machine"]["name"].as_str().unwrap_or("").trim();
+    Ok(if name.is_empty() {
+        util::hostname()
+    } else {
+        name.to_string()
+    })
+}
+
 /// Check the key with the dashboard before anything is saved.
 fn check_dashboard(origin: &str, id: &str, key: &str) -> Result<(), String> {
     let db = crate::supabase::Supabase::through_dashboard(origin, id.trim(), key.trim());
@@ -347,7 +401,19 @@ pub fn cmd_setup(args: &[String]) -> i32 {
 }
 
 fn setup(a: &Args) -> Result<i32, Aborted> {
-    let non_interactive = a.flag("--non-interactive");
+    // Taken out of the environment, so the programs started from here don't get it.
+    let code = std::env::var(SETUP_CODE_ENV)
+        .ok()
+        .filter(|c| !c.trim().is_empty());
+    std::env::remove_var(SETUP_CODE_ENV);
+    let mut code = match code.as_deref().map(parse_code) {
+        Some(None) => {
+            println!("ERROR: {BAD_CODE}");
+            return Ok(1);
+        }
+        c => c.flatten(),
+    };
+    let non_interactive = a.flag("--non-interactive") || code.is_some();
     let minimal = a.flag("--minimal");
     println!("=== Claude Telemetry — Setup Wizard ===\n");
 
@@ -395,7 +461,21 @@ fn setup(a: &Args) -> Result<i32, Aborted> {
     // What the Deploy page gives: the dashboard's address and this machine's key.
     let mut dashboard = a.value("--dashboard").map(str::to_string);
     if !non_interactive && dashboard.is_none() {
-        println!("Open Deploy in your dashboard to register this computer; it gives you what is asked here.\n");
+        println!(
+            "Open Deploy in your dashboard to register this computer: it gives you a setup code.\n"
+        );
+        while code.is_none() {
+            let v = prompt("Setup code (or - to answer one by one)", Some("-"))?;
+            if v == "-" {
+                break;
+            }
+            code = parse_code(&v);
+            if code.is_none() {
+                println!("Error: {BAD_CODE}");
+            }
+        }
+    }
+    if !non_interactive && dashboard.is_none() && code.is_none() {
         let current = existing
             .as_ref()
             .and_then(|e| e.str("dashboard_url"))
@@ -406,7 +486,19 @@ fn setup(a: &Args) -> Result<i32, Aborted> {
         )?;
         dashboard = Some(v).filter(|v| v != "-");
     }
-    if let Some(url) = &dashboard {
+    if let Some(c) = &code {
+        let name = match introduce(c) {
+            Ok(n) => n,
+            Err(e) => {
+                println!("ERROR: {e}");
+                println!("Nothing was changed.");
+                return Ok(1);
+            }
+        };
+        set(&mut m, "machine_name", &name);
+        use_dashboard(&mut m, &c.origin, &c.id, &c.key);
+        dashboard = Some(c.origin.clone());
+    } else if let Some(url) = &dashboard {
         let Some(origin) = crate::supabase::dashboard_origin(url) else {
             println!("ERROR: {BAD_DASHBOARD}");
             return Ok(1);
@@ -542,7 +634,7 @@ fn setup(a: &Args) -> Result<i32, Aborted> {
     }
 
     let mut auto_configure = !minimal;
-    if !minimal && !non_interactive {
+    if !minimal && !non_interactive && code.is_none() {
         println!();
         auto_configure = confirm(
             "Configure everything automatically? (hooks, MCP, statusline, service)",
@@ -612,7 +704,11 @@ fn setup(a: &Args) -> Result<i32, Aborted> {
         println!("Enabled:  {}", configured.join(", "));
     }
     println!();
-    if auto_configure {
+    if auto_configure && code.is_some() {
+        // The one command from Deploy: check it too, so there is nothing left to type.
+        println!("Everything is configured. Checking it:\n");
+        crate::doctor::cmd_doctor(&[]);
+    } else if auto_configure {
         println!("Everything is configured! Run 'cc-telemetry doctor' to verify.");
     } else {
         println!("Base config saved. Run individual commands to enable more features:");
@@ -1044,6 +1140,29 @@ mod tests {
         assert_eq!(py_str(None, "N/A"), "N/A");
         assert_eq!(py_str(Some(&Value::Null), "N/A"), "None");
         assert_eq!(generate_api_key().len(), 35);
+    }
+
+    #[test]
+    fn setup_code() {
+        let id = "11111111-2222-4333-8444-555555555555";
+        let ok = parse_code(&format!(" ct_ab12:{id}@https://my-dashboard.pages.dev/\n")).unwrap();
+        assert_eq!(ok.key, "ct_ab12");
+        assert_eq!(ok.id, id);
+        assert_eq!(ok.origin, "https://my-dashboard.pages.dev");
+        for bad in [
+            "",
+            "ct_ab12",
+            "ct_ab12:id",
+            "ct_ab12@https://x.dev",
+            ":id@https://x.dev",
+            "ct_ab12:@https://x.dev",
+            "ct ab:id@https://x.dev",
+            "ct_ab12:id@http://x.dev",
+            "ct_ab12:id@https://x.dev/path",
+            "ct_ab12:id@https://user@x.dev",
+        ] {
+            assert_eq!(parse_code(bad), None, "{bad}");
+        }
     }
 
     #[test]

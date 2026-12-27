@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { newMachineKey, setMachineReadAll, type AgentConfig } from "../lib/api";
-import { CopyButton, OneTimeKeyModal, setupCommand, type OS } from "./MachineKey";
+import { SetupCommand, type OS } from "./MachineKey";
 
 interface Machine {
   id: string;
@@ -21,7 +21,6 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
   const [asking, setAsking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<{ config: AgentConfig; name: string; os: OS } | null>(null);
-  const [key, setKey] = useState<string | null>(null);
 
   // Before migration 011 there is nothing to show or change here.
   if (!machines.some((m) => m.read_all !== undefined)) return null;
@@ -79,7 +78,6 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
                       const r = await newMachineKey(m.id);
                       setAsking(null);
                       setMade({ config: r, name: m.name, os: osOf(m.os) });
-                      setKey(r.api_key);
                     })
                   }
                   className="rounded bg-rose-500/20 px-2 py-1 font-medium text-rose-300 hover:bg-rose-500/30 disabled:opacity-50"
@@ -101,15 +99,11 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
 
       {made && (
         <div className="mt-3 rounded-lg border border-white/[0.06] p-3">
-          <div className="mb-2 flex items-center justify-between gap-3">
+          <SetupCommand key={made.config.api_key} os={made.os} config={made.config}>
             <p className="text-xs text-slate-300">
-              Run this on <span className="font-medium text-white">{made.name}</span>, with the key you copied:
+              Run this on <span className="font-medium text-white">{made.name}</span>:
             </p>
-            <CopyButton text={setupCommand(made.os, made.config, made.name)} />
-          </div>
-          <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-300">
-            {setupCommand(made.os, made.config, made.name)}
-          </pre>
+          </SetupCommand>
         </div>
       )}
 
@@ -119,7 +113,6 @@ export function MachineAccess({ machines, onChange }: { machines: Machine[]; onC
           " Machines not on their own key yet still hold the project's full key. They change by themselves after updating to 0.6. Once all have, replace the service key in Supabase, so the old copies stop working."}
       </p>
 
-      {key && <OneTimeKeyModal machineKey={key} onClose={() => setKey(null)} />}
     </div>
   );
 }

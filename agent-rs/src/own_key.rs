@@ -19,7 +19,7 @@ pub fn confirm(db: &Supabase, machine_id: &str) -> Result<(), String> {
     check_hello(&db.hello()?, machine_id)
 }
 
-fn check_hello(answer: &Value, machine_id: &str) -> Result<(), String> {
+pub fn check_hello(answer: &Value, machine_id: &str) -> Result<(), String> {
     let id = answer
         .get("machine")
         .and_then(|m| m.get("id"))

@@ -44,7 +44,7 @@ The agent reads Claude Code's JSONL logs itself and prices them with the same ru
 - Sign in with a code from your Telegram bot, or a Supabase magic link; let other people in from Settings
 - **A key for each machine** that only opens that machine's data; replace it from Settings if you lose a computer
 - Cloudflare Workers proxy: the Supabase service key never leaves the server
-- Deploy page with copy-paste install commands (script, cargo or pip)
+- Add a computer with one command from the Deploy page (script, cargo or pip)
 - Statusline auto-setup for rate limit tracking
 - Export data as CSV/JSON
 - **Native agent** — one small binary per OS that reads and prices the logs itself, with the same results as ccusage
@@ -107,23 +107,14 @@ npx wrangler pages deploy dist
 
 ### Step 3 — Agent (each PC)
 
-```bash
-# Install: one small native binary, no Python or Node.js needed. Pick one:
-pip install cc-telemetry                 # PyPI wheel with the binary inside
-cargo binstall cc-telemetry              # or: cargo install cc-telemetry
-# Linux/macOS:
-curl -fsSL https://github.com/RyanTech00/claude-telemetry/releases/latest/download/install.sh | sh
-# Windows (PowerShell):
-irm https://github.com/RyanTech00/claude-telemetry/releases/latest/download/install.ps1 | iex
+Open **Deploy** in your dashboard, name the computer and press **Add machine**. It gives you one command to paste there: it installs the agent (a small native program, no Python or Node.js needed), sets up the hooks, MCP server, status line and daemon, and checks it all. The page says when the computer has connected.
 
-# Setup (configures hooks, MCP, statusline, daemon — all in one).
-# Open Deploy in your dashboard to register this PC: it gives you the whole
-# command, or the address, machine id and key the wizard asks for.
-cc-telemetry setup
-
-# Verify
-cc-telemetry doctor
+```powershell
+# What it looks like on Windows; on Linux and macOS it is a curl line
+$env:CC_TELEMETRY_SETUP='<setup code>'; irm https://github.com/RyanTech00/claude-telemetry/releases/latest/download/install.ps1 | iex
 ```
+
+Prefer cargo or pip? Deploy has those too (`cargo install cc-telemetry`, `pip install cc-telemetry`). To check a computer later: `cc-telemetry doctor`.
 
 <details>
 <summary>Alternative: install from source</summary>
@@ -165,7 +156,7 @@ Sample data.
 | **Projects** | Cost by project, pie distribution, budget progress bars, full table |
 | **Models** | Opus/Sonnet/Haiku breakdown, mix over time, savings alert |
 | **Machines** | Per-machine cards, comparison chart, daily pace, status badges |
-| **Deploy** | Registers a new machine, shows its key once and the commands to copy |
+| **Deploy** | Registers a new machine, gives the one command to run on it and says when it has connected |
 | **Sessions** | Paginated table with sorting, filters by machine/project/type |
 | **Insights** | A chat about your usage, trends, forecast, unusual days, what changed, recommendations |
 | **Settings** | General, Alerts, Budgets, Machines & versions (keys, updates), Data (database updates, retention, export) |

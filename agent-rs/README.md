@@ -69,7 +69,9 @@ program; on Windows it has no console window, for the logon task), plus
 
 **Install script.** No admin/root rights. It puts the program in
 `~/.claude-telemetry/bin`, checks it against `SHA256SUMS`, adds the folder to
-the user PATH, then tells you to run `cc-telemetry setup`, or
+the user PATH. With the setup code from the dashboard's Deploy page in
+`CC_TELEMETRY_SETUP` it also sets the computer up and checks it (`setup` reads
+the code). Without it, it tells you to run `cc-telemetry setup`, or
 `cc-telemetry migrate` if an old Python setup exists:
 
 ```

@@ -10,7 +10,8 @@ and cc-telemetryw.exe, and adds that folder to the user PATH. No admin
 rights needed, nothing outside the user profile is changed.
 
 Settings can also come from the environment, for the one-line install:
-CC_TELEMETRY_VERSION, CC_TELEMETRY_INSTALL_DIR.
+CC_TELEMETRY_VERSION, CC_TELEMETRY_INSTALL_DIR. With CC_TELEMETRY_SETUP (the
+setup code from Deploy in the dashboard) it also sets this computer up.
 
 .PARAMETER Version
 Release to install, e.g. 0.5.0. Default: the latest release.
@@ -244,6 +245,19 @@ function Install-CcTelemetry {
                 Write-Warning "Another cc-telemetry comes first on PATH: $($first.Source) (the old Python agent?). Use the full path below; after 'migrate' the old package can be removed with: python -m pip uninstall cc-telemetry"
             }
         }
+    }
+
+    if ($env:CC_TELEMETRY_SETUP) {
+        # The code holds this machine's key: only setup gets it, and it doesn't stay in this window.
+        if (-not (Test-Do "set this computer up with the code from the dashboard")) { return }
+        Write-Host ""
+        try {
+            & $exe setup
+            if ($LASTEXITCODE -ne 0) { throw "the program is installed, but setup didn't finish (see above)" }
+        } finally {
+            Remove-Item Env:CC_TELEMETRY_SETUP -ErrorAction SilentlyContinue
+        }
+        return
     }
 
     $config = Join-Path $userHome '.claude-telemetry\config.json'

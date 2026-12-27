@@ -9,6 +9,10 @@
 # ~/.claude-telemetry/bin/cc-telemetry and adds that folder to PATH in the
 # shell profile. No root needed, nothing outside $HOME is changed.
 #
+# With CC_TELEMETRY_SETUP (the setup code from Deploy in the dashboard) it also
+# sets this computer up:
+#   curl -fsSL .../install.sh | CC_TELEMETRY_SETUP='...' sh
+#
 # Options (or environment variables):
 #   --version X        CC_TELEMETRY_VERSION       release to install (default: latest)
 #   --dir DIR          CC_TELEMETRY_INSTALL_DIR   install folder (default: ~/.claude-telemetry/bin)
@@ -46,7 +50,7 @@ while [ $# -gt 0 ]; do
         --from-dir=*) FROM_DIR="${1#*=}"; shift ;;
         --no-modify-path) MODIFY_PATH=0; shift ;;
         --dry-run) DRY_RUN=1; shift ;;
-        -h|--help) sed -n '2,18p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,21p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) die "unknown option: $1" ;;
     esac
 done
@@ -211,6 +215,16 @@ main() {
                 echo "Use the full path below; after 'migrate' the old package can be removed with: python3 -m pip uninstall cc-telemetry" >&2
             fi
         fi
+    fi
+
+    if [ -n "${CC_TELEMETRY_SETUP:-}" ]; then
+        if should "set this computer up with the code from the dashboard"; then
+            echo
+            # Not from this script's stdin, which is the rest of the script itself.
+            "$dest" setup </dev/null || die "the program is installed, but setup didn't finish (see above)"
+            echo "(to use cc-telemetry yourself, open a new terminal)"
+        fi
+        return 0
     fi
 
     echo

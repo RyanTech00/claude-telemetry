@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { generateAgentConfig, type AgentConfig } from "../lib/api";
 import { IconAlert } from "../components/icons";
-import { CopyButton, OneTimeKeyModal, setupCommand, type OS } from "../components/MachineKey";
+import { compareVersions, useVersions } from "../hooks/useVersions";
+import { FIRST_KEY_AGENT, SetupCommand, type OS } from "../components/MachineKey";
 
 function detectOS(): OS {
   const ua = navigator.userAgent.toLowerCase();
@@ -18,92 +19,17 @@ function suggestMachineName(os: OS): string {
   return `${prefix}-pc-${day}${month}`;
 }
 
-type Method = "script" | "cargo" | "pip";
-
-const RELEASE = "https://github.com/RyanTech00/claude-telemetry/releases/latest/download";
-
-const METHODS: Array<{ id: Method; label: string }> = [
-  { id: "script", label: "Install script" },
-  { id: "cargo", label: "Cargo" },
-  { id: "pip", label: "pip" },
-];
-
-/** The same native program three ways; the setup that follows is the same. */
-function installStep(method: Method, os: OS): { code: string; note: string } {
-  switch (method) {
-    case "cargo":
-      return {
-        code: "cargo install cc-telemetry",
-        note: "Needs Rust and builds the agent, which takes a few minutes. With cargo-binstall, use cargo binstall cc-telemetry to download it ready-made.",
-      };
-    case "pip":
-      return {
-        code: "pip install cc-telemetry",
-        note: "Needs Python 3.8 or newer for pip only: the agent runs without it.",
-      };
-    default:
-      return os === "windows"
-        ? { code: `irm ${RELEASE}/install.ps1 | iex`, note: "Run it in PowerShell. Nothing else to install, no administrator rights." }
-        : {
-            code: `curl -fsSL ${RELEASE}/install.sh | sh`,
-            note: "Nothing else to install, no root. Open a new terminal before the next step.",
-          };
-  }
-}
-
-interface CommandStep {
-  step: string;
-  label: string;
-  code: string;
-  warning?: string;
-  /** Plain advice, not something to watch out for. */
-  note?: string;
-}
-
-function getCommands(
-  os: OS,
-  method: Method,
-  config: AgentConfig,
-  machineName: string,
-): CommandStep[] {
-  const install = installStep(method, os);
-
-  const setupCmd = setupCommand(os, config, machineName);
-
-  return [
-    {
-      step: "1",
-      label: "Install",
-      code: install.code,
-      note: install.note,
-    },
-    {
-      step: "2",
-      label: "Run setup wizard",
-      code: setupCmd,
-      warning:
-        "Paste the machine's key from the previous step. The wizard configures hooks, MCP server, statusline, and daemon automatically.",
-    },
-    {
-      step: "3",
-      label: "Verify",
-      code: "cc-telemetry doctor",
-      warning: os === "windows"
-        ? "A failed check says how to fix it. No administrator rights are needed."
-        : undefined,
-    },
-  ];
-}
-
 export function Deploy() {
   const [os, setOs] = useState<OS>(detectOS);
-  const [method, setMethod] = useState<Method>("script");
   const [machineName, setMachineName] = useState("");
   const [config, setConfig] = useState<AgentConfig | null>(null);
+  // The key stays only here, in memory: leaving the page forgets it.
+  const [madeName, setMadeName] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showKeyModal, setShowKeyModal] = useState(false);
-  const [oneTimeKey, setOneTimeKey] = useState<string | null>(null);
+  const versions = useVersions();
+  // The dashboard can be ahead of the last release, whose agent can't run these commands.
+  const tooOld = versions?.latest && compareVersions(versions.latest.version, FIRST_KEY_AGENT) < 0 ? versions.latest.version : null;
 
   // Auto-suggest machine name when OS changes or on mount
   useEffect(() => {
@@ -122,11 +48,9 @@ export function Deploy() {
     setLoading(true);
     setError(null);
     try {
-      const cfg = await generateAgentConfig(machineName.trim(), os);
-      setConfig(cfg);
-      // Show the machine's key once
-      setOneTimeKey(cfg.api_key);
-      setShowKeyModal(true);
+      const name = machineName.trim();
+      setConfig(await generateAgentConfig(name, os));
+      setMadeName(name);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to generate config");
     } finally {
@@ -134,20 +58,12 @@ export function Deploy() {
     }
   };
 
-  const handleCloseKeyModal = () => {
-    setShowKeyModal(false);
-    // Clear the key from memory — never shown again
-    setOneTimeKey(null);
-  };
-
-  const commands = config ? getCommands(os, method, config, machineName) : [];
-
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-4">
       <div>
-        <h2 className="text-xl font-semibold">Deploy New Agent</h2>
+        <h2 className="text-xl font-semibold">Add a machine</h2>
         <p className="mt-1 text-xs text-slate-500">
-          Install a tracking agent on a new machine
+          Name the computer and run one command on it
         </p>
       </div>
 
@@ -189,76 +105,35 @@ export function Deploy() {
 
         <button
           onClick={handleGenerate}
-          disabled={loading || !machineName.trim()}
+          disabled={loading || !machineName.trim() || !!tooOld}
           className="rounded-lg bg-sky-500 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-sky-600 disabled:opacity-50"
         >
-          {loading ? "Generating..." : "Generate Commands"}
+          {loading ? "Adding..." : config ? "Add another machine" : "Add machine"}
         </button>
 
+        {tooOld && (
+          <p role="status" className="flex items-start gap-2 text-xs text-amber-400">
+            <IconAlert size={14} className="mt-px shrink-0" />
+            <span>
+              New machines need agent {FIRST_KEY_AGENT}, which isn't released yet: the latest one is {tooOld} and can't run these commands.
+              Come back when {FIRST_KEY_AGENT} is out.
+            </span>
+          </p>
+        )}
         {error && (
           <p className="text-xs text-rose-400">{error}</p>
         )}
       </div>
 
-      {/* Generated commands */}
       {config && (
-        <div className="space-y-4">
-          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
-            <p className="text-xs text-emerald-400">
-              Machine registered! ID:{" "}
-              <span className="font-mono">{config.machine_id.slice(0, 8)}...</span>
+        <div className="card p-5">
+          <SetupCommand key={config.machine_id} os={os} config={config}>
+            <h3 className="text-sm font-medium text-white">Run this on {madeName}</h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Paste it in {os === "windows" ? "PowerShell" : "a terminal"}. It installs the agent, sets it up and checks it.
             </p>
-          </div>
-
-          {commands.map((cmd) => (
-            <div
-              key={cmd.step}
-              className="card p-4"
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-sm font-medium">
-                  <span className="text-sky-400">Step {cmd.step}</span> — {cmd.label}
-                </h3>
-                <CopyButton text={cmd.code} />
-              </div>
-              {cmd.step === "1" && (
-                <div role="radiogroup" aria-label="How to install" className="mb-2 flex gap-1">
-                  {METHODS.map((m) => (
-                    <button
-                      key={m.id}
-                      role="radio"
-                      aria-checked={method === m.id}
-                      onClick={() => setMethod(m.id)}
-                      className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition-colors ${
-                        method === m.id ? "bg-sky-500/20 text-sky-400" : "text-slate-400 hover:bg-white/[0.04] hover:text-slate-200"
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <pre className="overflow-x-auto rounded-lg bg-slate-900 p-3 font-mono text-xs text-slate-300">
-                {cmd.code}
-              </pre>
-              {cmd.note && <p className="mt-2 text-xs text-slate-400">{cmd.note}</p>}
-              {cmd.warning && (
-                <p className="mt-2 flex items-start gap-2 text-xs text-amber-400">
-                  <IconAlert size={14} className="mt-px shrink-0" />
-                  <span>{cmd.warning}</span>
-                </p>
-              )}
-            </div>
-          ))}
+          </SetupCommand>
         </div>
-      )}
-
-      {/* One-time key modal */}
-      {showKeyModal && oneTimeKey && (
-        <OneTimeKeyModal
-          machineKey={oneTimeKey}
-          onClose={handleCloseKeyModal}
-        />
       )}
     </div>
   );
